@@ -208,7 +208,7 @@ fn software_h264_keeps_the_filmcraft_encoder_identification() {
     let mut packets = enc.encode(&EncoderFrame { width: 64, height: 64, rgba: &rgba, hdr: None, index: 0 }).unwrap();
     packets.extend(enc.flush().unwrap());
     let first = String::from_utf8_lossy(&packets[0].data);
-    let expected = format!("filmcraft-h264enc {}", env!("CARGO_PKG_VERSION"));
+    let expected = format!("gradespace-video-h264enc {}", env!("CARGO_PKG_VERSION"));
     assert!(first.contains(&format!("{expected} - clean-room H.264 encoder")), "Gradespace Video identification missing from first access unit: {first:?}");
     assert!(!first.contains("craft-h264enc 0.1.0 - clean-room H.264 encoder"), "shared crate default writer leaked into the Gradespace Video bitstream");
 }
