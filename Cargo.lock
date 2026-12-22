@@ -297,7 +297,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -2219,7 +2219,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2381,7 +2381,7 @@ dependencies = [
 [[package]]
 name = "ecolor"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 dependencies = [
  "bytemuck",
  "emath",
@@ -2414,7 +2414,7 @@ dependencies = [
 [[package]]
 name = "eframe"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2449,7 +2449,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 dependencies = [
  "accesskit",
  "ahash",
@@ -2468,7 +2468,7 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2487,7 +2487,7 @@ dependencies = [
 [[package]]
 name = "egui-winit"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 dependencies = [
  "accesskit_winit",
  "arboard",
@@ -2512,7 +2512,7 @@ dependencies = [
 [[package]]
 name = "egui_extras"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 dependencies = [
  "ahash",
  "egui",
@@ -2525,7 +2525,7 @@ dependencies = [
 [[package]]
 name = "egui_glow"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 dependencies = [
  "bytemuck",
  "egui",
@@ -2538,7 +2538,7 @@ dependencies = [
 [[package]]
 name = "egui_kittest"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 dependencies = [
  "eframe",
  "egui",
@@ -2582,7 +2582,7 @@ dependencies = [
 [[package]]
 name = "emath"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 dependencies = [
  "bytemuck",
 ]
@@ -2675,7 +2675,7 @@ dependencies = [
 [[package]]
 name = "epaint"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2701,7 +2701,7 @@ dependencies = [
 [[package]]
 name = "epaint_default_fonts"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 
 [[package]]
 name = "equator"
@@ -2736,7 +2736,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2845,7 +2845,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "arboard",
  "chrono",
@@ -2884,14 +2884,14 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-audio-dsp"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "filmcraft-testkit",
 ]
 
 [[package]]
 name = "filmcraft-automation"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "base64",
  "craft-control-protocol",
@@ -2910,14 +2910,14 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-bitstream"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-media",
 ]
 
 [[package]]
 name = "filmcraft-captions"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-captions",
  "filmcraft-color",
@@ -2928,14 +2928,14 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-cfb"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-cfb",
 ]
 
 [[package]]
 name = "filmcraft-cli"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-media",
  "filmcraft-automation",
@@ -2956,7 +2956,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-codecs"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-audio",
  "craft-jpeg",
@@ -2982,7 +2982,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-color"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "proptest",
  "serde",
@@ -2990,7 +2990,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-dng"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-raw",
  "craft-tiff",
@@ -3004,7 +3004,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-edit"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "filmcraft-geom",
  "filmcraft-media",
@@ -3017,7 +3017,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-engine"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "chrono",
  "craft-docpath",
@@ -3056,7 +3056,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-export"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-audio",
  "craft-dpx",
@@ -3091,7 +3091,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-format"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "chrono",
  "craft-fcproj-format",
@@ -3105,7 +3105,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-frame"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "filmcraft-color",
  "filmcraft-time",
@@ -3115,7 +3115,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-geom"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "proptest",
  "serde",
@@ -3123,7 +3123,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-golden"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "filmcraft-color",
  "filmcraft-frame",
@@ -3140,7 +3140,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-gpu"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "bytemuck",
  "filmcraft-color",
@@ -3161,7 +3161,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-interchange"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-aaf",
  "craft-audio",
@@ -3181,7 +3181,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-isobmff"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-media",
  "filmcraft-testkit",
@@ -3191,7 +3191,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-matroska"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-media",
  "filmcraft-testkit",
@@ -3200,7 +3200,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-media"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-audio",
  "craft-dpx",
@@ -3226,7 +3226,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-platform"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-video",
  "filmcraft-bitstream",
@@ -3253,7 +3253,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-project"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "filmcraft-color",
  "filmcraft-geom",
@@ -3268,7 +3268,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-render"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "filmcraft-audio-dsp",
  "filmcraft-captions",
@@ -3288,7 +3288,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-scopes"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "filmcraft-color",
  "serde",
@@ -3297,7 +3297,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-speech"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -3316,7 +3316,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-testkit"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "chrono",
  "png",
@@ -3325,7 +3325,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-text"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-font-catalog",
  "filmcraft-color",
@@ -3339,7 +3339,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-time"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-time",
  "craft-timeline",
@@ -3347,7 +3347,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-tts"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -3362,7 +3362,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-tts-text"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -3370,7 +3370,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-ui-egui"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "cpu-time",
  "craft-behavior",
@@ -3418,7 +3418,7 @@ dependencies = [
 
 [[package]]
 name = "filmcraft-web"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "craft-web-api",
  "craft-web-host",
@@ -4158,7 +4158,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.62.2",
+ "windows 0.54.0",
 ]
 
 [[package]]
@@ -5469,7 +5469,7 @@ version = "0.7.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
 dependencies = [
- "proc-macro-crate 3.5.0",
+ "proc-macro-crate 1.3.1",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -6053,7 +6053,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.45.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7182,7 +7182,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7239,7 +7239,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8298,7 +8298,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -9378,7 +9378,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -9945,7 +9945,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.21.1"
+version = "0.21.100"
 dependencies = [
  "filmcraft-testkit",
  "serde_json",
@@ -10283,14 +10283,14 @@ dependencies = [
 [[patch.unused]]
 name = "egui_demo_lib"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 
 [[patch.unused]]
 name = "egui_inspection"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
 
 [[patch.unused]]
 name = "egui_system_font_provider"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=f5025284445ea19c35f746d96fc0b75468b3f560#f5025284445ea19c35f746d96fc0b75468b3f560"
+source = "git+https://github.com/thegradespace/egui.git?rev=33271a9ded15df294228ad97be1c24e553be1617#33271a9ded15df294228ad97be1c24e553be1617"
