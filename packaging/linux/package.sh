@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and package FilmCraft for Linux (<arch> is x86_64 or aarch64, or riscv64 when cross-compiling):
+# Build and package Gradespace Video for Linux (<arch> is x86_64 or aarch64, or riscv64 when cross-compiling):
 #
 #   $DIST/filmcraft-<version>-linux-<arch>.AppImage  any distro with glibc >= the build host's
 #   $DIST/filmcraft-<version>-linux-<arch>.AppImage.zsync  delta updates (needs zsyncmake)
@@ -21,7 +21,7 @@ set -euo pipefail
 # shellcheck source=../env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
 HERE="$ROOT/packaging/linux"
-APP_ID=ai.storyteller.filmcraft
+APP_ID=com.gradespace.video
 
 SKIP_BUILD=0
 FORMATS="appimage deb rpm tar"
@@ -47,7 +47,7 @@ case "$ARCH" in
   aarch64 | arm64) ARCH=aarch64; DEB_ARCH=arm64 ;;
   *) echo "unsupported architecture $ARCH" >&2; exit 2 ;;
 esac
-export FILMCRAFT_MAINTAINER="${FILMCRAFT_MAINTAINER:-FilmCraft maintainers <filmcraft@storyteller.ai>}"
+export FILMCRAFT_MAINTAINER="${FILMCRAFT_MAINTAINER:-Gradespace Video maintainers <support@thegradespace.com>}"
 IS_NIGHTLY=0
 if [[ "${FILMCRAFT_BUILD_CHANNEL:-}" == nightly-v1 || "$VERSION" == *-nightly* ]]; then
   IS_NIGHTLY=1
@@ -74,7 +74,7 @@ if [[ -n "$ARCH_TAR_DIR" && "$IS_NIGHTLY" != 1 ]]; then
   exit 2
 fi
 
-echo "==> FilmCraft $VERSION for Linux $ARCH ($FORMATS, channel=${FILMCRAFT_BUILD_CHANNEL:-stable})"
+echo "==> Gradespace Video $VERSION for Linux $ARCH ($FORMATS, channel=${FILMCRAFT_BUILD_CHANNEL:-stable})"
 
 if [[ "$SKIP_BUILD" = 0 ]]; then
   if [[ -n "${CROSS_TARGET:-}" ]]; then
@@ -168,7 +168,7 @@ if has deb || has rpm; then
     install -Dm755 "$NFPM_STAGE/usr/bin/filmcraft" "$NFPM_STAGE/usr/lib/filmcraft-nightly/filmcraft"
     cat >"$NFPM_STAGE/usr/bin/$NFPM_BIN" <<'WRAPPER'
 #!/bin/sh
-# FilmCraft Nightly: the GUI runs with the Launcher's private profile, which holds every per-user
+# Gradespace Video Nightly: the GUI runs with the Launcher's private profile, which holds every per-user
 # file (preferences, recovery autosaves, media cache, presets, logs, downloaded models).
 set -eu
 bin=/usr/lib/filmcraft-nightly/filmcraft
@@ -189,12 +189,12 @@ WRAPPER
     sed -e "s#^Exec=filmcraft\([[:space:]]\|$\)#Exec=$NFPM_BIN\1#" \
         -e "s|^TryExec=filmcraft$|TryExec=$NFPM_BIN|" \
         -e "s|^Icon=$APP_ID$|Icon=$NIGHTLY_DESK_ID|" \
-        -e "s|^Name=FilmCraft$|Name=FilmCraft Nightly|" \
+        -e "s|^Name=Gradespace Video$|Name=Gradespace Video Nightly|" \
         -e '/^MimeType=/d' \
         "$NFPM_STAGE/usr/share/applications/$APP_ID.desktop" >"$NFPM_STAGE/usr/share/applications/$NIGHTLY_DESK_ID.desktop"
     rm -f "$NFPM_STAGE/usr/share/applications/$APP_ID.desktop"
     sed -e "s|<id>$APP_ID</id>|<id>$NIGHTLY_DESK_ID</id>|g" \
-        -e "s|<name>FilmCraft</name>|<name>FilmCraft Nightly</name>|g" \
+        -e "s|<name>Gradespace Video</name>|<name>Gradespace Video Nightly</name>|g" \
         -e "s|<launchable type=\"desktop-id\">$APP_ID.desktop</launchable>|<launchable type=\"desktop-id\">$NIGHTLY_DESK_ID.desktop</launchable>|g" \
         -e "s|<icon type=\"stock\">$APP_ID</icon>|<icon type=\"stock\">$NIGHTLY_DESK_ID</icon>|g" \
         -e "s|<binary>filmcraft</binary>|<binary>$NFPM_BIN</binary>|g" \
@@ -234,7 +234,7 @@ if has appimage; then
       ;;
     *) APPIMAGETOOL_SHA256='' RUNTIME_SHA256='' ;;
   esac
-  APPDIR="$WORK/FilmCraft.AppDir"
+  APPDIR="$WORK/GradespaceVideo.AppDir"
   cp -R "$STAGE" "$APPDIR"
   if [[ "$IS_NIGHTLY" = 1 ]]; then
     APPIMAGE_ID="$APP_ID.nightly-v1"
@@ -257,14 +257,14 @@ if has appimage; then
     mv "$APPDIR/AppRun.tmp" "$APPDIR/AppRun"
     chmod 755 "$APPDIR/AppRun"
     sed -e "s|^Icon=$APP_ID$|Icon=$APPIMAGE_ID|" \
-        -e "s|^Name=FilmCraft$|Name=FilmCraft Nightly|" \
+        -e "s|^Name=Gradespace Video$|Name=Gradespace Video Nightly|" \
         -e '/^MimeType=/d' \
         "$APPDIR/usr/share/applications/$APP_ID.desktop" >"$APPDIR/usr/share/applications/$APPIMAGE_ID.desktop"
     rm -f "$APPDIR/usr/share/applications/$APP_ID.desktop"
     cp "$APPDIR/usr/share/applications/$APPIMAGE_ID.desktop" "$APPDIR/$APPIMAGE_ID.desktop"
     # The Nightly claims no associations, so its metainfo must not advertise any either.
     sed -e "s|<id>$APP_ID</id>|<id>$APPIMAGE_ID</id>|g" \
-        -e "s|<name>FilmCraft</name>|<name>FilmCraft Nightly</name>|g" \
+        -e "s|<name>Gradespace Video</name>|<name>Gradespace Video Nightly</name>|g" \
         -e "s|<launchable type=\"desktop-id\">$APP_ID.desktop</launchable>|<launchable type=\"desktop-id\">$APPIMAGE_ID.desktop</launchable>|g" \
         -e "s|<icon type=\"stock\">$APP_ID</icon>|<icon type=\"stock\">$APPIMAGE_ID</icon>|g" \
         -e '/<mediatype>/d' \
@@ -324,7 +324,7 @@ if has appimage; then
   # fetch only the blocks that changed in a newer release, through the .zsync published next to
   # each AppImage on GitHub Releases. `latest` is the newest published release that is not a
   # pre-release. A fork's builds point at its own releases through GITHUB_REPOSITORY.
-  REPO="${GITHUB_REPOSITORY:-storytold/filmcraft}"
+  REPO="${GITHUB_REPOSITORY:-thegradespace/video}"
   UPDATE_ARGS=()
   if [[ "$IS_NIGHTLY" = 0 ]]; then
     UPDATE_INFO="gh-releases-zsync|${REPO%%/*}|${REPO#*/}|latest|filmcraft-*-linux-$ARCH.AppImage.zsync"

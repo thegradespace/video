@@ -12,7 +12,7 @@ import unittest
 
 
 HERE = Path(__file__).resolve().parent
-APP_ID = "ai.storyteller.filmcraft"
+APP_ID = "com.gradespace.video"
 
 
 class InstallTests(unittest.TestCase):
@@ -124,7 +124,7 @@ class InstallTests(unittest.TestCase):
         entry = prefix / "share/applications" / f"{APP_ID}.nightly-v1.desktop"
         text = entry.read_text()
         self.assertIn(f'Exec="{prefix}/bin/filmcraft-nightly" %F\n', text)
-        self.assertIn("Name=FilmCraft Nightly\n", text)
+        self.assertIn("Name=Gradespace Video Nightly\n", text)
         self.assertIn(f"Icon={APP_ID}.nightly-v1\n", text)
         self.assertNotIn("MimeType=", text, "a Nightly entry claims no file associations")
         self.assertTrue((prefix / "share/icons/hicolor/256x256/apps" / f"{APP_ID}.nightly-v1.png").is_file())
@@ -137,7 +137,7 @@ class InstallTests(unittest.TestCase):
         binaries.mkdir(parents=True)
         for name in ("filmcraft", "filmcraft-cli"):
             binary = binaries / name
-            binary.write_text("#!/bin/sh\necho 'FilmCraft fixture'\n")
+            binary.write_text("#!/bin/sh\necho 'Gradespace Video fixture'\n")
             binary.chmod(0o755)
         dist = self.root / "nightly-dist"
         result = subprocess.run(
@@ -184,7 +184,7 @@ class InstallTests(unittest.TestCase):
         binaries.mkdir(parents=True)
         for name in ("filmcraft", "filmcraft-cli"):
             binary = binaries / name
-            binary.write_text("#!/bin/sh\necho 'FilmCraft fixture'\n")
+            binary.write_text("#!/bin/sh\necho 'Gradespace Video fixture'\n")
             binary.chmod(0o755)
         dist = self.root / "dist"
         result = subprocess.run(

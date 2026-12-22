@@ -7,7 +7,7 @@
 # `filmcraft-bin` (the GUI it starts with the Launcher's private profile, mode 755), the channel
 # icon and the notices, all flat regular files. The launcher then answers both version queries —
 # plain and the Launcher's form `--launch-profile nightly-v1 --profile-root <fresh dir> --version`
-# — with exactly `FilmCraft <version> (nightly-v1)` on standard output, nothing on standard error,
+# — with exactly `Gradespace Video <version> (nightly-v1)` on standard output, nothing on standard error,
 # exit 0, and without touching the profile root (the query runs before any profile or window work).
 # No signing material may be in the environment: this runs the payload.
 set -euo pipefail
@@ -68,10 +68,10 @@ query() {
   out="$(timeout 20 env -i HOME="$WORK/home" XDG_DATA_HOME="$WORK/home/.local/share" PATH=/usr/bin:/bin \
     "$WORK/payload/filmcraft" "$@" 2>"$WORK/stderr")" || die "the version query ($*) failed or did not finish within 20 s"
   [[ ! -s "$WORK/stderr" ]] || die "the version query ($*) wrote to standard error: $(head -c 2000 "$WORK/stderr")"
-  [[ "$out" == "FilmCraft $VERSION (nightly-v1)" ]] || die "the version query ($*) reports '$out', not FilmCraft $VERSION (nightly-v1)"
+  [[ "$out" == "Gradespace Video $VERSION (nightly-v1)" ]] || die "the version query ($*) reports '$out', not Gradespace Video $VERSION (nightly-v1)"
 }
 before="$(ls -A "$WORK/profile")"
 query --version
 query --launch-profile nightly-v1 --profile-root "$WORK/profile" --version
 [[ "$(ls -A "$WORK/profile")" == "$before" ]] || die 'the version query created state in the profile root'
-echo "==> verified: FilmCraft $VERSION (nightly-v1), plain and in the Launcher's profile form"
+echo "==> verified: Gradespace Video $VERSION (nightly-v1), plain and in the Launcher's profile form"

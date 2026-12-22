@@ -16,8 +16,8 @@ release: 1
 section: video
 priority: optional
 maintainer: ${FILMCRAFT_MAINTAINER}
-vendor: Learning Machines LLC
-homepage: https://getartcraft.com/apps/filmcraft
+vendor: Gradespace Ltd
+homepage: https://github.com/thegradespace/video
 license: MIT OR Apache-2.0
 description: |-
   Open-source, native video editor: edit video, color and sound.

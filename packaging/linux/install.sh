@@ -4,7 +4,7 @@ set -euo pipefail
 
 usage() {
   echo 'Usage: ./install.sh [--prefix /absolute/path]'
-  echo 'Installs FilmCraft and its desktop integration into ~/.local by default.'
+  echo 'Installs Gradespace Video and its desktop integration into ~/.local by default.'
   echo 'For all users: sudo ./install.sh --prefix /usr/local'
 }
 fail() { echo "error: $*" >&2; exit 1; }
@@ -25,7 +25,7 @@ prefix="$(realpath -m -- "$prefix")"
 [[ "$prefix" != / ]] || fail 'use /usr/local or a user directory, not /'
 source_dir="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
 case "$prefix/" in "$source_dir/"*) fail 'choose an installation prefix outside the extracted tarball' ;; *) ;; esac
-app_id=ai.storyteller.filmcraft
+app_id=com.gradespace.video
 for binary in filmcraft filmcraft-cli; do
   [[ -f "$source_dir/bin/$binary" ]] || fail "missing bin/$binary; extract the complete tarball first"
 done
@@ -36,13 +36,13 @@ done
 nightly=0
 if [[ -f "$source_dir/bin/filmcraft-bin" ]]; then
   nightly=1
-  product='FilmCraft Nightly'
+  product='Gradespace Video Nightly'
   launcher=filmcraft-nightly
   cli=filmcraft-nightly-cli
   doc=filmcraft-nightly
   desktop_id="$app_id.nightly-v1"
 else
-  product=FilmCraft
+  product='Gradespace Video'
   launcher=filmcraft
   cli=filmcraft-cli
   doc=filmcraft
@@ -80,7 +80,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     # outside the install is Stable's.
     case "$line" in
       MimeType=*) continue ;;
-      "Name=FilmCraft") line="Name=$product" ;;
+      "Name=Gradespace Video") line="Name=$product" ;;
       "Icon=$app_id") line="Icon=$desktop_id" ;;
     esac
   fi

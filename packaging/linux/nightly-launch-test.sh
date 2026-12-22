@@ -45,7 +45,7 @@ expect "$(launch -- --version)" -- --version
 # Both version spellings reach the GUI as one plain `--version`.
 expect "$(printf '<%s>\n' --launch-profile nightly-v1 --profile-root "$profile" --version)" --version
 expect "$(printf '<%s>\n' --launch-profile nightly-v1 --profile-root "$profile" --version)" -V
-# The ArtCraft Launcher starts the entry point with its own profile pair and per-install root; the
+# The Gradespace Suite starts the entry point with its own profile pair and per-install root; the
 # template hands that line to the GUI unchanged.
 expect "$(printf '<%s>\n' --launch-profile nightly-v1 --profile-root '/launcher profile' -- a.fcproj)" \
   --launch-profile nightly-v1 --profile-root '/launcher profile' -- a.fcproj

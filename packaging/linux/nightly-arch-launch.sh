@@ -1,5 +1,5 @@
 #!/bin/sh
-# The FilmCraft Nightly launcher for the Arch handoff (packaging/linux/nightly-arch-tar.sh): the
+# The Gradespace Video Nightly launcher for the Arch handoff (packaging/linux/nightly-arch-tar.sh): the
 # real GUI stays in .filmcraft-nightly/, and this starts it with the Launcher's private profile,
 # as every other Nightly package does.
 set -eu

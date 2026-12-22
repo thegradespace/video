@@ -1,7 +1,7 @@
 {
   "id": "filmcraft",
-  "name": "FilmCraft",
-  "upgradeCode": "31E6FB14-9DBC-41DD-B24B-26B71FB31B62",
+  "name": "Gradespace Video",
+  "upgradeCode": "F270C78A-45C1-42CC-895D-F66A0039E9FE",
   "sources": [
     "filmcraft.wxs"
   ],

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Repackage a FilmCraft Linux tarball as a single-file Flatpak bundle:
+# Repackage a Gradespace Video Linux tarball as a single-file Flatpak bundle:
 #
 #   $DIST/filmcraft-<version>-linux-<arch>.flatpak
 #
@@ -11,12 +11,12 @@
 # `appstreamcli compose`; the freedesktop runtime and SDK named in the manifest are
 # installed per-user from Flathub. Unless --no-test, the bundle is then installed per-user and
 # `filmcraft-cli --version` is run inside the sandbox as a smoke test.
-# Manifest: packaging/linux/flatpak/ai.storyteller.filmcraft.bundle.yml.
+# Manifest: packaging/linux/flatpak/com.gradespace.video.bundle.yml.
 set -euo pipefail
 # shellcheck source=../env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../env.sh"
 HERE="$ROOT/packaging/linux"
-APP_ID=ai.storyteller.filmcraft
+APP_ID=com.gradespace.video
 FLATPAK_ID="$APP_ID"
 # The remote indexes both app IDs on the stable ref branch; IDs isolate installations.
 FLATPAK_BRANCH=stable
@@ -51,7 +51,7 @@ for tool in flatpak flatpak-builder; do
   command -v "$tool" >/dev/null || { echo "error: $tool not found (apt install flatpak flatpak-builder librsvg2-common)" >&2; exit 1; }
 done
 
-echo "==> FilmCraft $VERSION Flatpak bundle for $ARCH from $(basename "$TARBALL")"
+echo "==> Gradespace Video $VERSION Flatpak bundle for $ARCH from $(basename "$TARBALL")"
 
 WORK="$CARGO_TARGET_DIR/flatpak-bundle"
 rm -rf "$WORK"
@@ -70,7 +70,7 @@ if [[ "$FLATPAK_ID" != "$APP_ID" ]]; then
   fi
   cat >"$WORK/stage/bin/filmcraft" <<'WRAPPER'
 #!/bin/sh
-# FilmCraft Nightly: the GUI runs with the Launcher's private profile, which holds every per-user
+# Gradespace Video Nightly: the GUI runs with the Launcher's private profile, which holds every per-user
 # file (preferences, recovery autosaves, media cache, presets, logs, downloaded models).
 set -eu
 bin=/app/libexec/filmcraft
@@ -91,14 +91,14 @@ WRAPPER
     exit 2
   fi
   sed -e "s|^Icon=$APP_ID$|Icon=$FLATPAK_ID|" \
-      -e "s|^Name=FilmCraft$|Name=FilmCraft Nightly|" \
+      -e "s|^Name=Gradespace Video$|Name=Gradespace Video Nightly|" \
       -e 's|^StartupWMClass=.*|StartupWMClass=ai.storyteller.filmcraft.nightly-v1|' \
       -e '/^MimeType=/d' \
       "$WORK/stage/share/applications/$APP_ID.desktop" >"$WORK/stage/share/applications/$FLATPAK_ID.desktop"
   rm -f "$WORK/stage/share/applications/$APP_ID.desktop"
   # The Nightly claims no associations, so its metainfo advertises none and it registers no MIME.
   sed -e "s|<id>$APP_ID</id>|<id>$FLATPAK_ID</id>|g" \
-      -e "s|<name>FilmCraft</name>|<name>FilmCraft Nightly</name>|g" \
+      -e "s|<name>Gradespace Video</name>|<name>Gradespace Video Nightly</name>|g" \
       -e "s|<launchable type=\"desktop-id\">$APP_ID.desktop</launchable>|<launchable type=\"desktop-id\">$FLATPAK_ID.desktop</launchable>|g" \
       -e "s|<icon type=\"stock\">$APP_ID</icon>|<icon type=\"stock\">$FLATPAK_ID</icon>|g" \
       -e '/<mediatype>/d' \

@@ -1,5 +1,5 @@
 #!/bin/sh
-# The FilmCraft Nightly launcher inside the distro tarball package.sh builds (bin/filmcraft beside
+# The Gradespace Video Nightly launcher inside the distro tarball package.sh builds (bin/filmcraft beside
 # bin/filmcraft-bin). Those distro artifacts keep their own profile folder
 # (`XDG_DATA_HOME/filmcraft-nightly/profile`); the plain nightly tar the Launcher installs uses the
 # canonical shared template in nightly-launch.sh instead.

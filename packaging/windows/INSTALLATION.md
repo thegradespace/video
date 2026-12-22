@@ -1,6 +1,6 @@
 # Windows installation policy checks
 
-New installations default to the current account under `Programs\ArtCraft\<App>`.
+New installations default to the current account under `Programs\Gradespace\<App>`.
 The first setup page offers installation for everyone. Scope is selected before duplicate
 checks and directory costing. An update uses the existing context's remembered exact folder;
 `INSTALLFOLDER` supplied explicitly is never replaced. It is a secure MSI property so the
@@ -38,7 +38,7 @@ reconciled before publication. Nothing here changes macOS/Linux native packaging
 
 The Nightly is not an MSI: it is a single GUI-only ZIP (`filmcraft-<version>-windows-x86_64-nightly.zip`)
 holding `filmcraft.exe` and the notices. It registers no shortcuts, file associations or uninstall
-entry, and it keeps its data in the ArtCraft Launcher's private profile, not in `%APPDATA%\FilmCraft`.
+entry, and it keeps its data in the Gradespace Suite's private profile, not in `%APPDATA%\Gradespace Video`.
 
 ```
 pwsh packaging/windows/package.ps1 -Arch x64 -Nightly -BuildOnly
@@ -47,6 +47,6 @@ pwsh packaging/windows/package.ps1 -Arch x64 -Nightly -BuildOnly
 requires `FILMCRAFT_BUILD_CHANNEL=nightly-v1`, `FILMCRAFT_VERSION`, `FILMCRAFT_BUILD_SHA` and
 `FILMCRAFT_BUILD_DATE` from the producer run, and writes `...-nightly.unsigned.zip`: the trusted
 signer produces the publishable archive in a separate job. `package.ps1` without `-Nightly` refuses
-an executable whose `ProductName` is `FilmCraft Nightly`, so a nightly build cannot be shipped as
+an executable whose `ProductName` is `Gradespace Video Nightly`, so a nightly build cannot be shipped as
 the stable MSI or portable ZIP. `sign.ps1 -CheckBuildEnvironment` fails if any signing variable
 reaches compilation.
