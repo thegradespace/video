@@ -1,8 +1,8 @@
 asset:        filmcraft-nightly-1024.png
-title:        FilmCraft Nightly app icon, 1024 px
-author:       Brandon Thomas (FilmCraft owner), for the FilmCraft project; Nightly derivative by the FilmCraft port of the ArtCraft Nightly kit
-source:       original work (drawn by the owner in ArtCraft, then vectorised)
+title:        Gradespace Video app icon, 1024 px render, under the Nightly channel's file name
+author:       Gradespace Ltd
+source:       original work (drawn in code by scripts/gs-icons.py; no third-party material)
 license:      MIT OR Apache-2.0
 license-file: assets/app-icon/LICENSE.txt
-added:        2026-11-24 by Claude (agent) for Brandon Thomas
-notes:        Derived from filmcraft-1024.png with the same background-only recolour.
+added:        2026-12-22 by Claude (agent) for Gradespace Ltd
+notes:        A copy of filmcraft-1024.png: this fork ships no Nightly channel.

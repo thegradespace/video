@@ -1,0 +1,8 @@
+asset:        com.gradespace.video.png
+title:        Gradespace Video app icon, Linux hicolor theme 256 px
+author:       Gradespace Ltd
+source:       original work (drawn in code by scripts/gs-icons.py; no third-party material)
+license:      MIT OR Apache-2.0
+license-file: assets/app-icon/LICENSE.txt
+added:        2026-12-22 by Claude (agent) for Gradespace Ltd
+notes:        Full-bleed tile.
