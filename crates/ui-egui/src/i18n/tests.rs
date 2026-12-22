@@ -109,12 +109,14 @@ fn the_current_language_is_per_thread() {
     let (entries, _) = catalog::parse_entries(include_str!("es.tsv"));
     let Some((_, en, es)) = entries.into_iter().find(|(ctx, en, es)| ctx.is_empty() && en != es) else { return };
     set_current(Language::Es);
-    assert_eq!((current(), t(&en)), (Language::Es, es.as_str()));
+    // Gradespace Video: a row that names the product is shown with our name.
+    assert_eq!((current(), t(&en)), (Language::Es, crate::brand::shown(&es)));
     // another thread (another test) still draws in English
     let source = en.clone();
-    assert_eq!(std::thread::spawn(move || t(&source).to_string()).join().ok(), Some(en.clone()));
+    let shown_en = crate::brand::shown(&en).to_string();
+    assert_eq!(std::thread::spawn(move || t(&source).to_string()).join().ok(), Some(shown_en.clone()));
     set_current(Language::En);
-    assert_eq!(t(&en), en);
+    assert_eq!(t(&en), shown_en);
 }
 
 #[test]

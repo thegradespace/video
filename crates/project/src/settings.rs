@@ -3,6 +3,7 @@ use super::{Deserialize, Serialize, TICKS_PER_SECOND, Tick};
 /// Project-level settings.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProjectSettings {
+    #[serde(deserialize_with = "own_renderer_name")]
     pub renderer: String,
     pub video_display: filmcraft_time::TimeDisplay,
     pub audio_display_samples: bool,
@@ -81,10 +82,21 @@ pub enum IngestAction {
     CopyAndCreateProxies,
 }
 
+/// The renderer names start with the program's name. A project saved by upstream's program says
+/// upstream's; it means the same renderer, so it is read as ours.
+fn own_renderer_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    const UPSTREAM: &str = "FilmCraft "; // brand-ok: the prefix in projects saved by upstream's program
+    let name = String::deserialize(d)?;
+    Ok(match name.strip_prefix(UPSTREAM) {
+        Some(rest) => format!("Gradespace Video {rest}"),
+        None => name,
+    })
+}
+
 impl Default for ProjectSettings {
     fn default() -> Self {
         Self {
-            renderer: "FilmCraft GPU Acceleration (wgpu)".into(),
+            renderer: "Gradespace Video GPU Acceleration (wgpu)".into(),
             video_display: filmcraft_time::TimeDisplay::Timecode,
             audio_display_samples: true,
             default_still_duration: Tick(5 * TICKS_PER_SECOND),

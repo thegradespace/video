@@ -71,9 +71,10 @@ mod windows {
     pub fn embed_resources(nightly: bool, version: &str) {
         let mut res = winresource::WindowsResource::new();
         res.set_icon(super::build_channel::windows_icon_path(nightly))
-            .set("ProductName", if nightly { "FilmCraft Nightly" } else { "FilmCraft" })
-            .set("FileDescription", if nightly { "FilmCraft Nightly video editor" } else { "FilmCraft video editor" })
-            .set("LegalCopyright", "Copyright (c) the FilmCraft contributors. MIT OR Apache-2.0.")
+            .set("ProductName", if nightly { "Gradespace Video Nightly" } else { "Gradespace Video" })
+            .set("FileDescription", if nightly { "Gradespace Video Nightly" } else { "Gradespace Video" })
+            .set("CompanyName", "Gradespace Ltd")
+            .set("LegalCopyright", "Copyright (c) the FilmCraft contributors; Gradespace changes Copyright (c) 2026 Gradespace Ltd. MIT OR Apache-2.0.")
             .set("OriginalFilename", "filmcraft.exe")
             .set("InternalName", "filmcraft");
         if nightly {

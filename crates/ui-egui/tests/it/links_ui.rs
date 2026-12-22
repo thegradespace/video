@@ -32,15 +32,18 @@ fn community_links_everywhere() {
     for (id, label, _) in links::ALL {
         assert!(text.contains(id) && text.contains(label), "Help menu lists {id}");
     }
-    // Header: the Discord button is always there.
-    assert_eq!(d.ids("header.discord"), vec!["header.discord".to_string()]);
+    // Header: Gradespace offers no community chat button.
+    assert!(d.ids("header.discord").is_empty());
     d.snapshot("header");
-    // About dialog: Discord first, then website, app page, GitHub, issues.
+    // About dialog: the source and the issue tracker; none of upstream's links (Gradespace).
     d.ok("engine.execute", json!({"command": "app.about", "params": {}}));
     d.frames(3);
     let about = d.ids("about.");
-    for id in ["about.discord", "about.website", "about.appPage", "about.github", "about.reportIssue"] {
+    for id in ["about.github", "about.reportIssue"] {
         assert!(about.iter().any(|a| a == id), "{id} in {about:?}");
+    }
+    for id in ["about.discord", "about.website", "about.appPage"] {
+        assert!(!about.iter().any(|a| a == id), "{id} in {about:?}");
     }
     d.snapshot("about");
     d.ok("ui.key", json!({"key": "Escape"}));
@@ -50,8 +53,31 @@ fn community_links_everywhere() {
     d.ok("engine.execute", json!({"command": "mode.import", "params": {}}));
     d.frames(3);
     let home = d.ids("import.link.");
-    for id in ["import.link.discord", "import.link.website", "import.link.appPage", "import.link.github"] {
+    for id in ["import.link.github", "import.link.reportIssue"] {
         assert!(home.iter().any(|a| a == id), "{id} in {home:?}");
     }
+    assert!(!home.iter().any(|a| a == "import.link.discord"), "{home:?}");
     d.snapshot("home");
+}
+
+/// Gradespace: the editor, the About dialog and the Home screen in the dark and the light theme.
+/// With `FILMCRAFT_UI_SNAPSHOT_DIR` set it writes `links-gs-<theme>*.png`, which is how the look
+/// is checked without opening a window.
+#[test]
+fn gradespace_look_in_both_themes() {
+    let mut d = Driver::demo();
+    for theme in ["dark", "light"] {
+        d.ok("engine.execute", json!({"command": format!("view.theme.{theme}"), "params": {}}));
+        d.frames(3);
+        d.snapshot(&format!("gs-{theme}"));
+        d.ok("engine.execute", json!({"command": "app.about", "params": {}}));
+        d.frames(3);
+        assert!(d.ids("about.").iter().any(|a| a == "about.github"));
+        d.snapshot(&format!("gs-{theme}-about"));
+        d.ok("ui.key", json!({"key": "Escape"}));
+        d.frames(3);
+    }
+    d.ok("engine.execute", json!({"command": "mode.import", "params": {}}));
+    d.frames(3);
+    d.snapshot("gs-light-home");
 }

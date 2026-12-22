@@ -529,8 +529,8 @@ pub fn data_dir_override() -> Option<&'static Path> {
 /// The data directory. A selected private root ([`set_data_dir_override`]) wins; otherwise
 /// `FILMCRAFT_DATA_DIR` overrides; a portable install ([`PORTABLE_MARKER`] next to the executable)
 /// uses `<exe dir>/data`; otherwise the per-user directory:
-/// macOS `~/Library/Application Support/FilmCraft`, Windows `%APPDATA%\FilmCraft`,
-/// elsewhere `$XDG_DATA_HOME/filmcraft` or `~/.local/share/filmcraft`.
+/// macOS `~/Library/Application Support/Gradespace Video`, Windows `%APPDATA%\Gradespace Video`,
+/// elsewhere `$XDG_DATA_HOME/gradespace-video` or `~/.local/share/gradespace-video`.
 pub fn default_data_dir() -> Option<PathBuf> {
     if let Some(root) = data_dir_override() {
         return Some(root.to_path_buf());
@@ -542,13 +542,78 @@ pub fn default_data_dir() -> Option<PathBuf> {
     if let Some(d) = std::env::current_exe().ok().and_then(|exe| exe.parent().and_then(portable_data_dir)) {
         return Some(d);
     }
+    own_data_dir()
+}
+
+/// The per-user data directory, whatever the environment or a portable install selects instead.
+pub fn own_data_dir() -> Option<PathBuf> {
+    per_user_data_dir(DATA_FOLDER, DATA_FOLDER_UNIX)
+}
+
+/// The per-user folder's name on macOS and Windows, and on other systems.
+pub const DATA_FOLDER: &str = "Gradespace Video";
+pub const DATA_FOLDER_UNIX: &str = "gradespace-video";
+
+fn per_user_data_dir(folder: &str, unix_folder: &str) -> Option<PathBuf> {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     if cfg!(target_os = "macos") {
-        return env("HOME").map(|h| h.join("Library/Application Support/FilmCraft"));
+        return env("HOME").map(|h| h.join("Library/Application Support").join(folder));
     }
     if cfg!(windows) {
-        return env("APPDATA").map(|h| h.join("FilmCraft"));
+        return env("APPDATA").map(|h| h.join(folder));
     }
-    env("XDG_DATA_HOME").map(|d| d.join("filmcraft")).or_else(|| env("HOME").map(|h| h.join(".local/share/filmcraft")))
+    env("XDG_DATA_HOME").map(|d| d.join(unix_folder)).or_else(|| env("HOME").map(|h| h.join(".local/share").join(unix_folder)))
+}
+
+/// Where upstream's program (FilmCraft) keeps its per-user data: the desktop app copies it into
+/// [`default_data_dir`] the first time it starts ([`adopt_upstream_data`]), and never writes there.
+pub fn upstream_data_dir() -> Option<PathBuf> {
+    per_user_data_dir("FilmCraft", "filmcraft") // brand-ok: the folder upstream's program keeps its data in
+}
+
+/// Copy upstream's settings into `new`, a data directory that does not exist yet, so that someone
+/// who used upstream's program keeps their settings, shortcuts and workspaces. Upstream's folder is
+/// left as it is. Logs, caches, speech models and recovery journals are not copied: they belong to
+/// the other program's runs or can be made again. A copy that fails part-way is taken away, so the
+/// next start tries again. Returns whether a copy was made.
+pub fn adopt_upstream_data(old: &Path, new: &Path) -> bool {
+    if old == new || !old.is_dir() || new.exists() {
+        return false;
+    }
+    match copy_settings(old, new, 0) {
+        Ok(()) => true,
+        Err(e) => {
+            log::warn!("copying {} to {}: {e}", old.display(), new.display());
+            let _ = std::fs::remove_dir_all(new);
+            false
+        }
+    }
+}
+
+/// Whether a folder of the data directory holds something other than settings: logs, speech
+/// models, recovery journals, and the media cache and render previews.
+fn not_settings(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy().to_lowercase();
+    ["logs", "models", "recovery"].contains(&name.as_str()) || name.ends_with("cache") || name.ends_with("previews")
+}
+
+fn copy_settings(from: &Path, to: &Path, depth: usize) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            let skip = depth == 0 && not_settings(&entry.file_name());
+            // Deeper than any settings folder goes: not followed, so a loop of links cannot fill the disk.
+            if !skip && depth < 8 {
+                copy_settings(&entry.path(), &target, depth + 1)?;
+            }
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn unix_now() -> i64 {
@@ -634,7 +699,7 @@ pub fn scan_candidates(data_dir: &Path, skip: Option<&Path>) -> Vec<RecoveryCand
 pub fn load_candidate(c: &RecoveryCandidate) -> Result<filmcraft_format::Loaded, String> {
     let b = filmcraft_media::reader::read_regular_file_bounded(&c.dir.join(SNAPSHOT), filmcraft_format::MAX_PROJECT_BYTES)
         .map_err(|e| format!("{}: {e}", c.dir.display()))?;
-    filmcraft_format::decode(&b).map_err(|e| e.to_string())
+    filmcraft_format::decode(&b).map_err(|e| filmcraft_format::error_text(&e))
 }
 
 pub fn discard_candidate(c: &RecoveryCandidate) -> io::Result<()> {

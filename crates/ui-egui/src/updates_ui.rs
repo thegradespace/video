@@ -1,4 +1,9 @@
 //! Software updates, background check at startup, and startup prompt modal.
+//!
+//! Gradespace Video: this copy does not update itself. Upstream's updater would fetch upstream's
+//! program from upstream's releases, so it is off ([`Runtime::default`]), and Help ▸ Check for
+//! Updates is answered here with a plain notice ([`gradespace_check`]). The machinery below is
+//! kept, and still tested, for the day Gradespace publishes its own releases.
 
 use serde_json::Value;
 
@@ -20,9 +25,13 @@ pub(crate) struct Runtime {
     /// The desktop app turns the check at start on; tests and the web build leave it off.
     #[cfg(not(target_arch = "wasm32"))]
     startup_check: bool,
-    /// The Nightly channel is updated by ArtCraft Launcher, never by this app's updater.
+    /// Gradespace Video does not update itself, so this is on from the start. (Upstream: the
+    /// Nightly channel is updated by its launcher, never by this app's updater.)
     #[cfg(not(target_arch = "wasm32"))]
     disabled: bool,
+    /// A Nightly build, which the suite's launcher updates: a manual check is refused.
+    #[cfg(not(target_arch = "wasm32"))]
+    managed: bool,
     #[cfg(not(target_arch = "wasm32"))]
     check_requested: bool,
     /// The context of the last frame, to wake the UI when a check is queued from a menu callback.
@@ -41,7 +50,9 @@ impl Default for Runtime {
             #[cfg(not(target_arch = "wasm32"))]
             startup_check: false,
             #[cfg(not(target_arch = "wasm32"))]
-            disabled: false,
+            disabled: true,
+            #[cfg(not(target_arch = "wasm32"))]
+            managed: false,
             #[cfg(not(target_arch = "wasm32"))]
             check_requested: false,
             #[cfg(not(target_arch = "wasm32"))]
@@ -63,15 +74,30 @@ impl FilmcraftApp {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn disable_updates(&mut self) {
         self.updates_rt.disabled = true;
+        self.updates_rt.managed = true;
         self.updates_rt.startup_check = false;
     }
+}
+
+/// What Help ▸ Check for Updates says: this copy is not updated from upstream's releases.
+pub fn gradespace_check() -> String {
+    format!("This copy of {} does not update itself. New versions come from Gradespace.", crate::brand::PRODUCT)
 }
 
 pub(crate) fn check(app: &mut FilmcraftApp) -> Result<Value, String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
+        if app.updates_rt.managed {
+            return Err("Updates are managed by Gradespace Suite.".into());
+        }
         if app.updates_rt.disabled {
-            return Err("Updates are managed by ArtCraft Launcher.".into());
+            // Answered here; nothing is asked of any server.
+            let message = gradespace_check();
+            app.notice = Some(crate::notices::Notice::new(crate::brand::PRODUCT, vec![message.clone()]));
+            if let Some(ctx) = &app.updates_rt.repaint {
+                ctx.request_repaint();
+            }
+            return Ok(serde_json::json!({"updates": "off", "message": message}));
         }
         app.updates_rt.check_requested = true;
         app.updates_rt.manual_window_open = true;
@@ -165,7 +191,7 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     #[cfg(target_arch = "wasm32")]
     if app.updates_rt.manual_window_open {
         let mut open = true;
-        egui::Window::new(crate::i18n::t("FilmCraft Updates"))
+        egui::Window::new(crate::i18n::t("Gradespace Video Updates"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -254,6 +280,8 @@ mod tests {
         let opened = Rc::new(RefCell::new(Vec::<String>::new()));
         let record = opened.clone();
         let mut app = FilmcraftApp::new(filmcraft_engine::Session::default());
+        // Gradespace Video ships with the updater off; the machinery under it is still tested.
+        app.updates_rt.disabled = false;
         app.hooks.open_url = Some(Box::new(move |url| {
             record.borrow_mut().push(url.to_owned());
             Ok(())
@@ -293,6 +321,23 @@ mod tests {
         assert_eq!(&*opened.borrow(), &[url.to_string()]);
     }
 
+    /// Gradespace Video: a check asks no server, says where new versions come from, and names us.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn a_check_is_answered_here_with_a_notice() {
+        let mut app = FilmcraftApp::new(filmcraft_engine::Session::default());
+        app.set_startup_update_check(true);
+        let answer = check(&mut app).expect("a check is answered");
+        assert_eq!(answer["message"], "This copy of Gradespace Video does not update itself. New versions come from Gradespace.");
+        assert!(!app.updates_rt.check_requested && !app.updates_rt.manual_window_open, "no check was queued");
+        let notice = app.notice.as_ref().expect("the notice is shown");
+        assert_eq!(notice.title, "Gradespace Video");
+        assert!(!crate::brand::names_upstream(&notice.lines.join(" ")));
+        let ctx = egui::Context::default();
+        tick(&mut app, &ctx);
+        assert_eq!(app.updates_rt.updater.status(), &Status::Idle, "the updater never starts");
+    }
+
     #[test]
     fn default_runtime_is_idle() {
         let rt = Runtime::default();
@@ -309,11 +354,13 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     fn startup_prompt_shows_and_closes() {
         let mut app = FilmcraftApp::new(filmcraft_engine::Session::default());
+        // Gradespace Video ships with the updater off; the machinery under it is still tested.
+        app.updates_rt.disabled = false;
         let ctx = egui::Context::default();
         let release = craft_update::Release {
             tag: "v99.0.0".into(),
             version: craft_update::parse_version("99.0.0"),
-            name: "FilmCraft 99.0.0".into(),
+            name: "Gradespace Video 99.0.0".into(),
             html_url: "https://github.com/storytold/filmcraft/releases/tag/v99.0.0".into(),
             ..Default::default()
         };
@@ -360,6 +407,6 @@ mod nightly_tests {
         let mut app = crate::FilmcraftApp::new(filmcraft_engine::Session::default());
         app.set_startup_update_check(true);
         app.disable_updates();
-        assert!(super::check(&mut app).unwrap_err().contains("ArtCraft Launcher"));
+        assert!(super::check(&mut app).unwrap_err().contains("Gradespace Suite"));
     }
 }

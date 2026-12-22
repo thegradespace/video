@@ -57,7 +57,15 @@ pub const PANELS: &[&str] = &[
     "Script",
 ];
 
-pub const DEFAULT_PRESET: &str = "FilmCraft Default";
+pub const DEFAULT_PRESET: &str = "Gradespace Video Default";
+/// The default preset as upstream's program names it: a settings folder or preset file that came
+/// from it says this, and means [`DEFAULT_PRESET`].
+const UPSTREAM_DEFAULT_PRESET: &str = "FilmCraft Default"; // brand-ok: the name in upstream's saved settings
+
+/// `name` as this program knows it: upstream's name for the default preset is ours.
+fn own_preset_name(name: &str) -> &str {
+    if name == UPSTREAM_DEFAULT_PRESET { DEFAULT_PRESET } else { name }
+}
 pub const PREMIERE_PRESET: &str = "Premiere Pro Compatible";
 pub const FCP_PRESET: &str = "Final Cut Pro Compatible";
 pub const AVID_PRESET: &str = "Avid Media Composer Compatible";
@@ -618,7 +626,7 @@ impl Shortcuts {
     pub(crate) fn builtin_for(&self, name: &str, p: Platform) -> Option<Vec<Binding>> {
         let mut b = self.base_defaults();
         b.extend(self.audit_for(p));
-        let table: Vec<Entry> = match name {
+        let table: Vec<Entry> = match own_preset_name(name) {
             DEFAULT_PRESET => Vec::new(),
             PREMIERE_PRESET => presets::premiere(),
             FCP_PRESET => presets::FINAL_CUT.to_vec(),
@@ -689,7 +697,7 @@ impl Shortcuts {
         let Ok(bytes) = std::fs::read(&path) else { return };
         match serde_json::from_slice::<PresetFile>(&bytes) {
             Ok(f) => {
-                self.preset = f.name.clone();
+                self.preset = own_preset_name(&f.name).to_string();
                 if !f.modified
                     && let Some(b) = self.builtin(&f.name)
                 {
@@ -869,7 +877,7 @@ impl Shortcuts {
         };
         let before = self.snapshot();
         self.bindings = bindings;
-        self.preset = name.into();
+        self.preset = own_preset_name(name).into();
         self.modified = false;
         self.changed(before);
         Ok(())
@@ -1099,7 +1107,7 @@ fn read_file(path: &Path) -> std::result::Result<PresetFile, String> {
     // FilmCraft's own format, whatever the file is called (an export may be named anything)
     let parsed = serde_json::from_slice::<PresetFile>(&bytes)
         .map_err(|e| e.to_string())
-        .and_then(|f| if f.format == FILE_FORMAT { Ok(f) } else { Err("not a FilmCraft keyboard shortcuts file".into()) });
+        .and_then(|f| if f.format == FILE_FORMAT { Ok(f) } else { Err("not a Gradespace Video keyboard shortcuts file".into()) });
     parsed.map_err(|why| {
         // Premiere Pro's own shortcut files (#2489): say so, instead of a JSON parse error
         if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("kys")) {

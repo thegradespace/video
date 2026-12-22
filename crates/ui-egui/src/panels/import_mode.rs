@@ -1,7 +1,7 @@
 //! Import mode (header "Import", also Home): large browser cards for importing media and demo footage,
 //! and the recent projects.
 
-use egui::{Align2, Color32, Rect, Sense, pos2, vec2};
+use egui::{Align2, Rect, Sense, pos2, vec2};
 use serde_json::json;
 
 use crate::FilmcraftApp;
@@ -37,7 +37,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             ui.painter(),
             Rect::from_min_size(r.min + vec2(16.0, 18.0), vec2(56.0, 56.0)),
             [crate::icons::Icon::Folder, crate::icons::Icon::Film, crate::icons::Icon::Sequence, crate::icons::Icon::Grid][i],
-            Color32::from_rgb(140, 150, 255),
+            t.timecode,
         );
         if resp.clicked() {
             let _ = crate::menus::invoke(app, &ctx, cmd, json!({}));
@@ -45,26 +45,20 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         }
     }
     let y = recent(app, ui, rect, 90.0 + 150.0 + 36.0);
-    // Community and project links.
-    // ArtCraft wordmark (first-party trademark, docs/brand/), then the section title.
-    let logo = crate::brand::paint_wordmark(ui, rect.min + vec2(24.0, y), 15.0, app.ui.dark);
-    let tx = logo.map_or(rect.min.x + 24.0, |r| r.max.x + 12.0);
-    ui.painter().text(pos2(tx, rect.min.y + y), Align2::LEFT_CENTER, tl!("Community"), Tokens::semibold(15.0), t.text);
+    // Project links. Gradespace Video: the app's own mark, then this program's repository and
+    // issues; upstream's Discord and website buttons are gone (`brand::COMMUNITY_CHAT`).
+    let mark = crate::brand::paint_mark(ui, rect.min + vec2(24.0, y), 18.0);
+    ui.painter().text(pos2(mark.max.x + 10.0, rect.min.y + y), Align2::LEFT_CENTER, crate::brand::PRODUCT, Tokens::semibold(15.0), t.text);
     let mut x = rect.min.x + 24.0;
-    for (i, (id, label, url)) in crate::links::ALL.iter().take(4).enumerate() {
-        let primary = i == 0;
-        let label = if primary { tl!("Join us on Discord") } else { crate::i18n::t(label) };
+    for (id, label, url) in &crate::links::ALL {
+        let label = crate::i18n::t(label);
         let g = ui.painter().layout_no_wrap(label.to_string(), Tokens::ui(13.0), t.text);
         let r = Rect::from_min_size(pos2(x, rect.min.y + y + 18.0), vec2(g.size().x + 44.0, 34.0));
         let resp = ui.interact(r, egui::Id::unique(("imp-link", *id)), Sense::click()).on_hover_text(*url);
         app.auto.add(&format!("import.link.{}", id.trim_start_matches("help.")), r, label);
-        let (bg, fg) = if primary {
-            (if resp.hovered() { t.accent_hover } else { t.accent }, Color32::WHITE)
-        } else {
-            (if resp.hovered() { t.hover } else { t.tl_header_bg }, t.text)
-        };
+        let (bg, fg) = (if resp.hovered() { t.hover } else { t.tl_header_bg }, t.text);
         ui.painter().rect_filled(r, 8.0, bg);
-        let icon = [crate::icons::Icon::Chat, crate::icons::Icon::Globe, crate::icons::Icon::Globe, crate::icons::Icon::Code][i];
+        let icon = crate::icons::Icon::Code;
         crate::icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 20.0, r.center().y), vec2(16.0, 16.0)), icon, fg);
         ui.painter().galley(pos2(r.min.x + 34.0, r.center().y - g.size().y / 2.0), g, fg);
         if resp.clicked() {

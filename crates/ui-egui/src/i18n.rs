@@ -259,13 +259,24 @@ impl Language {
     }
 
     /// Translate an English UI string; unknown strings come back unchanged.
+    ///
+    /// Gradespace Video: the one place interface text takes our names (see `brand`). A string the
+    /// rename tool changed in the source is looked up under upstream's spelling, the key the
+    /// catalogs know it by.
     pub fn tr(self, text: &str) -> &str {
-        self.catalog().and_then(|c| c.plain(text)).unwrap_or(text)
+        let Some(catalog) = self.catalog() else { return crate::brand::shown(text) };
+        if let Some(found) = catalog.plain(text) {
+            return crate::brand::shown(found);
+        }
+        if let Some(found) = crate::brand::upstream_key(text).and_then(|key| catalog.plain(&key)) {
+            return crate::brand::kept(found);
+        }
+        crate::brand::shown(text)
     }
 
     /// Does this language's catalog translate `text`? (English never does: it is the source.)
     pub fn has(self, text: &str) -> bool {
-        self.catalog().and_then(|c| c.plain(text)).is_some()
+        self.catalog().is_some_and(|c| c.plain(text).is_some() || crate::brand::upstream_key(text).is_some_and(|key| c.plain(&key).is_some()))
     }
 
     /// Uppercase `text`, using Turkish-aware rules (`i` → `İ`, `ı` → `I`) when the language is
@@ -371,7 +382,7 @@ pub fn matches_query(text: &str, query: &str) -> bool {
 /// first column is that context); falls back to the context-free translation.
 pub fn tr_ctx<'a>(context: &str, text: &'a str) -> &'a str {
     let lang = current();
-    lang.catalog().and_then(|c| c.contextual(context, text)).unwrap_or_else(|| lang.tr(text))
+    lang.catalog().and_then(|c| c.contextual(context, text)).map_or_else(|| lang.tr(text), crate::brand::shown)
 }
 
 /// Fill `{name}` placeholders. Unknown placeholders are left as written.

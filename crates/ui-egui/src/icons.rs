@@ -95,7 +95,8 @@ pub enum Icon {
     Globe,
     /// Source code (GitHub repository): angle brackets and a slash.
     Code,
-    Sparkle,
+    /// A saved effect preset: three sliders. (Gradespace: upstream drew a four-point star here.)
+    Preset,
     Grid,
     Square,
     /// Toggle Proxies: a small frame inside a large one.
@@ -672,8 +673,13 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             pen.line(&[(11.0, 4.0), (14.5, 8.0), (11.0, 12.0)]);
             pen.line(&[(9.5, 2.5), (6.5, 13.5)]);
         }
-        Sparkle => {
-            pen.fill(&[(8.0, 1.5), (9.5, 6.5), (14.5, 8.0), (9.5, 9.5), (8.0, 14.5), (6.5, 9.5), (1.5, 8.0), (6.5, 6.5)]);
+        Preset => {
+            pen.line(&[(2.0, 4.0), (14.0, 4.0)]);
+            pen.line(&[(2.0, 8.0), (14.0, 8.0)]);
+            pen.line(&[(2.0, 12.0), (14.0, 12.0)]);
+            pen.dot(10.5, 4.0, 1.7);
+            pen.dot(5.0, 8.0, 1.7);
+            pen.dot(9.0, 12.0, 1.7);
         }
         Grid => {
             pen.rect(2.0, 2.0, 14.0, 14.0);
@@ -899,7 +905,7 @@ mod tests {
         Chat,
         Globe,
         Code,
-        Sparkle,
+        Preset,
         Grid,
         Square,
         Proxy,

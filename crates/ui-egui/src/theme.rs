@@ -160,9 +160,12 @@ impl Tokens {
             tab_bg: Color32::from_rgb(0x1d, 0x1d, 0x1d),
             tab_text: Color32::from_rgb(0xb0, 0xb0, 0xb0),
             tab_text_active: Color32::from_rgb(0xd1, 0xd1, 0xd1),
-            focus: Color32::from_rgb(0x57, 0x94, 0xec),
-            accent: Color32::from_rgb(0x2f, 0x6b, 0xdf),
-            accent_hover: Color32::from_rgb(0x3f, 0x7c, 0xe8),
+            // Gradespace Video: the highlight is the app's teal (`brand::ACCENT`) where upstream's
+            // was blue. The fills carry white text at 4.5:1; outlines and coloured text are a
+            // lighter teal on the dark panels and the fill's own teal on the light ones.
+            focus: Color32::from_rgb(0x22, 0xa6, 0xbd),
+            accent: Color32::from_rgb(0x0b, 0x72, 0x85),
+            accent_hover: Color32::from_rgb(0x16, 0x7e, 0x91),
             text: Color32::from_rgb(0xd1, 0xd1, 0xd1),
             text_dim: Color32::from_rgb(0xb0, 0xb0, 0xb0),
             text_faint: Color32::from_rgb(0x6e, 0x6e, 0x6e),
@@ -175,7 +178,7 @@ impl Tokens {
             separator: Color32::from_rgb(0x30, 0x30, 0x30),
             row_alt: Color32::from_rgb(0x21, 0x21, 0x21),
             row_selected: Color32::from_rgb(0x33, 0x33, 0x33),
-            hot_text: Color32::from_rgb(0x40, 0x96, 0xf3),
+            hot_text: Color32::from_rgb(0x3b, 0xc9, 0xdb),
             pill_active_bg: Color32::from_rgb(0x3a, 0x3a, 0x3a),
             clip_bar_bg: Color32::from_rgb(58, 58, 70),
             control_surface: Color32::from_rgb(0x24, 0x24, 0x24),
@@ -226,15 +229,15 @@ impl Tokens {
             tl_ruler_bg: Color32::from_rgb(0x1d, 0x1d, 0x1d),
             tl_ruler_tick: Color32::from_rgb(0x8d, 0x8d, 0x8d),
             tl_ruler_text: Color32::from_rgb(0xb0, 0xb0, 0xb0),
-            playhead: Color32::from_rgb(0x58, 0x95, 0xec),
-            track_target: Color32::from_rgb(0x26, 0x5b, 0xc1),
+            playhead: Color32::from_rgb(0x22, 0xa6, 0xbd),
+            track_target: Color32::from_rgb(0x0a, 0x64, 0x75),
             in_out_shade: Color32::from_rgb(0x3f, 0x3f, 0x3f),
             clip_selected_border: Color32::from_rgb(0xeb, 0xeb, 0xeb),
             render_red: Color32::from_rgb(0xe3, 0x48, 0x50),
             render_yellow: Color32::from_rgb(0xf0, 0xf0, 0x4f),
             render_green: Color32::from_rgb(0x2d, 0x9d, 0x78),
             monitor_bg: Color32::from_rgb(0x1d, 0x1d, 0x1d),
-            timecode: Color32::from_rgb(0x40, 0x96, 0xf3),
+            timecode: Color32::from_rgb(0x3b, 0xc9, 0xdb),
             danger: Color32::from_rgb(0xdc, 0x51, 0x3d),
             radius: 0.0,
             radius_sm: 4.0,
@@ -276,7 +279,12 @@ impl Tokens {
                 field_border: Color32::from_rgb(170, 170, 170),
                 separator: Color32::from_rgb(200, 200, 200),
                 row_alt: Color32::from_rgb(224, 224, 224),
-                row_selected: Color32::from_rgb(170, 200, 240),
+                row_selected: Color32::from_rgb(191, 227, 234),
+                // On light panels the light teal would not read: outlines and coloured text take the fill's teal.
+                focus: Color32::from_rgb(0x0b, 0x72, 0x85),
+                playhead: Color32::from_rgb(0x0b, 0x72, 0x85),
+                hot_text: Color32::from_rgb(0x0b, 0x72, 0x85),
+                timecode: Color32::from_rgb(0x0b, 0x72, 0x85),
                 pill_active_bg: Color32::from_rgb(196, 196, 196),
                 clip_bar_bg: Color32::from_rgb(190, 203, 224),
                 control_surface: Color32::from_rgb(218, 218, 218),
@@ -354,10 +362,11 @@ impl Tokens {
                 self.timecode = tint(0.98, 1.09);
                 self.hot_text = self.timecode;
                 self.track_target = tint(1.0, 0.865);
+                // The theme's own highlight keeps its designed hover fill too.
+                let lift = |v: u8| v.saturating_add(16);
+                self.accent = c;
+                self.accent_hover = Color32::from_rgb(lift(r), lift(g), lift(b));
             }
-            let lift = |v: u8| v.saturating_add(16);
-            self.accent = c;
-            self.accent_hover = Color32::from_rgb(lift(r), lift(g), lift(b));
         }
         if accessible_contrast {
             if self.kind == ThemeKind::Light {
@@ -470,7 +479,8 @@ pub fn apply_visuals(ctx: &egui::Context, t: &Tokens) {
     v.override_text_color = Some(t.text);
     v.selection.bg_fill = t.accent;
     v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
-    v.hyperlink_color = t.accent;
+    // Coloured text, not the fill: the fill's teal is too dark for text on the dark panels.
+    v.hyperlink_color = t.hot_text;
     v.window_stroke = Stroke::new(1.0, t.field_border);
     v.window_corner_radius = egui::CornerRadius::same(6);
     v.menu_corner_radius = egui::CornerRadius::same(6);

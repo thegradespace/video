@@ -86,7 +86,7 @@ impl Loaded {
 
 /// Writer identification stored in the envelope.
 pub fn generator() -> String {
-    format!("FilmCraft {}", env!("CARGO_PKG_VERSION"))
+    format!("Gradespace Video {}", env!("CARGO_PKG_VERSION"))
 }
 
 fn loaded(env: craft_fcproj_format::EnvelopeIn<Project>, schema_version: u32) -> Loaded {
@@ -108,6 +108,12 @@ pub fn encode_with_view(project: &Project, view: Option<&ProjectView>, pretty: b
 }
 
 /// Read a project file (any supported schema).
+/// The text of `e` as people read it. Gradespace Video: the shared file-format library words its
+/// "saved by a newer version" message with upstream's product name, so it is renamed here.
+pub fn error_text(e: &FormatError) -> String {
+    e.to_string().replace("FilmCraft", "Gradespace Video") // brand-ok: the name the library writes
+}
+
 pub fn decode(bytes: &[u8]) -> Result<Loaded, FormatError> {
     if bytes.len() as u64 > MAX_PROJECT_BYTES {
         return Err(FormatError::Corrupt(format!("project file is {} bytes, over the {MAX_PROJECT_BYTES} byte limit", bytes.len())));
@@ -452,7 +458,7 @@ mod tests {
         v["schema_version"] = Value::from(SCHEMA_VERSION + 1);
         let e = decode(&serde_json::to_vec(&v).unwrap()).unwrap_err();
         assert!(matches!(e, FormatError::TooNew { .. }));
-        assert!(e.to_string().contains("newer version of FilmCraft"), "{e}");
+        assert!(error_text(&e).contains("newer version of Gradespace Video"), "{e}");
     }
 
     #[test]

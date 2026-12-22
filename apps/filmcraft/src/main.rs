@@ -65,7 +65,7 @@ fn app_icon() -> egui::IconData {
         (include_bytes!("../../../assets/app-icon/filmcraft-macos-512.png"), include_bytes!("../../../assets/app-icon/filmcraft-nightly-macos-512.png"));
     #[cfg(not(target_os = "macos"))]
     let (stable, nightly): (&[u8], &[u8]) = (
-        include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.filmcraft.png"),
+        include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/com.gradespace.video.png"),
         include_bytes!("../../../assets/app-icon/filmcraft-nightly.png"),
     );
     let png = if build_flavor::COMPILED == build_flavor::BuildFlavor::NightlyV1 { nightly } else { stable };
@@ -143,7 +143,7 @@ fn prepare_launch() -> Option<Vec<std::ffi::OsString>> {
     // --version`: answered before root validation, process identity, logging or any window.
     if build_flavor::COMPILED == build_flavor::BuildFlavor::NightlyV1 && (build_flavor::version_query(&argv) || launch_profile::version_query(&argv)) {
         use std::io::Write as _;
-        let _ = writeln!(std::io::stdout(), "FilmCraft {}", build_flavor::version(build_flavor::COMPILED, version_text()));
+        let _ = writeln!(std::io::stdout(), "Gradespace Video {}", build_flavor::version(build_flavor::COMPILED, version_text()));
         return None;
     }
     // The graphics test child is an internal re-entry of this same program
@@ -204,6 +204,17 @@ fn runnable_argv(internal: bool, argv: Vec<std::ffi::OsString>, launch: &launch_
     if internal { argv } else { launch.args.clone() }
 }
 
+/// Gradespace Video: someone who used upstream's program keeps their settings. Only the per-user
+/// folder is adopted; a folder chosen on the command line, in the environment or by a portable
+/// install is used as it is. Returns the folders copied from and to.
+fn adopt_upstream_settings(nightly: bool, chosen_dir: bool) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    if nightly || chosen_dir {
+        return None;
+    }
+    let (old, new) = (filmcraft_engine::autosave::upstream_data_dir()?, filmcraft_engine::autosave::own_data_dir()?);
+    (default_data_dir().as_ref() == Some(&new) && filmcraft_engine::autosave::adopt_upstream_data(&old, &new)).then_some((old, new))
+}
+
 fn main() -> eframe::Result {
     let Some(arguments) = prepare_launch() else { return Ok(()) };
     let nightly = launch_profile::current().is_nightly();
@@ -246,9 +257,10 @@ fn main() -> eframe::Result {
         }
     };
     if nightly && (launch.control_port.is_some() || launch.control_input_only) {
-        eprintln!("filmcraft: a nightly-v1 start does not start the stable control server; drive FilmCraft Nightly through ArtCraft Launcher");
+        eprintln!("filmcraft: a nightly-v1 start does not start the stable control server; drive Gradespace Video Nightly through Gradespace Suite");
         std::process::exit(2);
     }
+    let adopted = adopt_upstream_settings(nightly, launch.data_dir.is_some());
     let data_root = launch.data_dir.clone().or_else(default_data_dir);
     let log_dir = data_root.as_ref().map(|d| d.join(logging::LOG_DIR));
     log::info!("{} {} ({} {})", filmcraft_ui_egui::os_window::name(), version_text(), std::env::consts::OS, std::env::consts::ARCH);
@@ -268,6 +280,7 @@ fn main() -> eframe::Result {
             }
         }
     }
+    adopted.iter().for_each(|(old, new)| log::info!("copied the settings in {} to {}", old.display(), new.display()));
     app_nap::disable();
     // The dev desktop entry is stable-only state under the XDG data dir; a Nightly profile is
     // fenced away from it and the Launcher owns its own entry.
@@ -293,7 +306,7 @@ fn main() -> eframe::Result {
         log::error!("{msg}");
         filmcraft_ui_egui::crash::record(&msg);
         graphics.abandon();
-        let _ = rfd::MessageDialog::new().set_title("FilmCraft").set_description(&msg).set_level(rfd::MessageLevel::Error).show();
+        let _ = rfd::MessageDialog::new().set_title("Gradespace Video").set_description(&msg).set_level(rfd::MessageLevel::Error).show();
         std::process::exit(1);
     }
     // The GPU export renderer creates its own wgpu instance with every backend; after a start
@@ -365,7 +378,7 @@ fn main() -> eframe::Result {
                     nightly_session::release(&nightly_session);
                     match relaunch(graphics.mode()) {
                         Ok(code) => std::process::exit(code),
-                        Err(e) => log::error!("can't start FilmCraft again in graphics mode {}: {e}", graphics.mode().name()),
+                        Err(e) => log::error!("can't start Gradespace Video again in graphics mode {}: {e}", graphics.mode().name()),
                     }
                 }
                 Err(eframe::Error::AppCreation(what.into()))
@@ -408,7 +421,7 @@ fn main() -> eframe::Result {
         }
         log::error!("{msg}");
         filmcraft_ui_egui::crash::record(&msg);
-        let _ = rfd::MessageDialog::new().set_title("FilmCraft").set_description(&msg).set_level(rfd::MessageLevel::Error).show();
+        let _ = rfd::MessageDialog::new().set_title("Gradespace Video").set_description(&msg).set_level(rfd::MessageLevel::Error).show();
     }
     started
 }
@@ -424,7 +437,7 @@ fn relaunch(mode: graphics::Mode) -> std::io::Result<i32> {
         Some(image) => std::path::PathBuf::from(image),
         None => std::env::current_exe()?,
     };
-    log::warn!("starting FilmCraft again in graphics mode {}", mode.name());
+    log::warn!("starting Gradespace Video again in graphics mode {}", mode.name());
     let status = std::process::Command::new(exe).args(relaunch_args(std::env::args_os().skip(1), mode)).env(RELAUNCHED, "1").status()?;
     Ok(status.code().unwrap_or(1))
 }
@@ -469,7 +482,7 @@ fn native_options(agent: bool) -> eframe::NativeOptions {
             // Started for an agent (`--control`): open without taking the user's keyboard focus.
             .with_active(!agent)
             .with_icon(app_icon())
-            // Wayland matches the window to `packaging/linux/ai.storyteller.filmcraft.desktop`.
+            // Wayland matches the window to `packaging/linux/com.gradespace.video.desktop`.
             .with_app_id(filmcraft_ui_egui::os_window::app_id()),
         event_loop_builder: agent_event_loop(agent),
         ..Default::default()
@@ -564,15 +577,16 @@ fn app_creator(
             }
         }
         let mut app = FilmcraftApp::new(session);
-        app.set_startup_update_check(session_notice.is_none());
+        // Gradespace Video never asks for a newer release at start: new versions come from Gradespace.
+        app.set_startup_update_check(false);
         if let Some(health) = session_notice {
             // Updated by ArtCraft Launcher, never by the stable updater.
             app.disable_updates();
             if health.previous_unclean || health.warning {
                 let message = if health.previous_unclean {
-                    "The previous FilmCraft Nightly session did not finish normally. You can report a problem from About. No diagnostics have been sent."
+                    "The previous Gradespace Video Nightly session did not finish normally. You can report a problem from About. No diagnostics have been sent."
                 } else {
-                    "FilmCraft Nightly could not record session health in its private profile. You can still edit, but abnormal-exit detection is unavailable."
+                    "Gradespace Video Nightly could not record session health in its private profile. You can still edit, but abnormal-exit detection is unavailable."
                 };
                 let mut notice = filmcraft_ui_egui::notices::Notice::new(filmcraft_ui_egui::os_window::name(), vec![message.to_owned()]);
                 // Cleared only once a kept pass drew the notice: closing before that keeps the
@@ -616,7 +630,7 @@ fn app_creator(
         }));
         app.hooks.pick_save = Some(Box::new(|name: &str| {
             rfd::FileDialog::new()
-                .add_filter(filmcraft_ui_egui::i18n::t("FilmCraft Project"), &file_filters::extensions(&["fcproj"]))
+                .add_filter(filmcraft_ui_egui::i18n::t("Gradespace Video Project"), &file_filters::extensions(&["fcproj"]))
                 .set_file_name(name)
                 .save_file()
                 .map(|p| p.to_string_lossy().to_string())
@@ -666,7 +680,7 @@ fn app_creator(
         }));
         app.hooks.pick_open_project = Some(Box::new(|| {
             rfd::FileDialog::new()
-                .add_filter(filmcraft_ui_egui::i18n::t("FilmCraft Project"), &file_filters::extensions(&["fcproj"]))
+                .add_filter(filmcraft_ui_egui::i18n::t("Gradespace Video Project"), &file_filters::extensions(&["fcproj"]))
                 // #1644: where the system MIME database doesn't know `.fcproj`, the project
                 // filter hides every saved project; "All files" keeps them reachable.
                 .add_filter(filmcraft_ui_egui::i18n::t("All files"), &file_filters::all_files())
@@ -831,7 +845,7 @@ fn run_dialog_off_thread(dialog: filmcraft_ui_egui::native_dialogs::FileDialog) 
     use filmcraft_ui_egui::native_dialogs::FileDialog;
     let t = |s: &str| filmcraft_ui_egui::i18n::t(s).to_string();
     let media = t("Media");
-    let project = t("FilmCraft Project");
+    let project = t("Gradespace Video Project");
     let all_files = t("All files");
     let all_files_exts = file_filters::all_files();
     let project_exts = project_patterns();
@@ -932,7 +946,7 @@ mod tests {
         let child = os(&["--test-graphics-start", "default", "--launch-profile", "nightly-v1", "--profile-root", root, "--"]);
         let launch = crate::launch_profile::parse(child[2..].to_vec()).unwrap();
         assert_eq!(super::runnable_argv(true, child.clone(), &launch), child);
-        assert!(crate::args::parse(None, argv).is_err(), "the raw Launcher line is not a FilmCraft command line");
+        assert!(crate::args::parse(None, argv).is_err(), "the raw Launcher line is not a Gradespace Video command line");
     }
 
     /// The new start after a graphics panic keeps the arguments and picks the next mode, replacing a

@@ -152,7 +152,8 @@ impl AppearancePrefs {
     }
 }
 
-pub const DEFAULT_HIGHLIGHT: &str = "#2f6bdf";
+/// Gradespace Video's teal (the `accent` of the UI crate's themes; upstream's was blue, #2f6bdf).
+pub const DEFAULT_HIGHLIGHT: &str = "#0b7285";
 
 /// Settings ▸ Audio Hardware (the cpal output on desktop).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

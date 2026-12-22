@@ -101,7 +101,9 @@ fn demo() -> Session {
 async fn tools_are_titled_and_annotated() {
     let mut c = Client::start(demo());
     let init = c.init().await;
-    assert_eq!(init["result"]["serverInfo"]["name"], "filmcraft");
+    // Gradespace Video: agent hosts list the server under our name, not upstream's.
+    assert_eq!(init["result"]["serverInfo"]["name"], "gradespace-video");
+    assert_eq!(init["result"]["serverInfo"]["title"], "Gradespace Video");
     let tools = c.ask(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})).await["result"]["tools"].as_array().cloned().unwrap();
     for t in &tools {
         assert!(t["title"].is_string(), "{} has no title", t["name"]);

@@ -1,4 +1,4 @@
-//! The FilmCraft egui frontend.
+//! The Gradespace Video egui frontend (a fork of FilmCraft; see `brand`).
 //!
 //! Thin by design: all project changes go through `filmcraft_engine::Session::execute`; this crate
 //! owns only presentation state ([`state::UiState`]), GPU textures, the playback clock and the
@@ -6,12 +6,19 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable))]
 
-/// FilmCraft as craft-update knows it, with its 128 px icon and accent colour: the update
-/// prompt shows both, and an AppImage's menu entry gets the icon.
+/// Gradespace Video as craft-update knows it, with its 128 px icon and accent colour: the update
+/// prompt shows both, and an AppImage's menu entry gets the icon. The machine name stays upstream's
+/// (the binaries keep their names). The updater is off (`updates_ui`); the repository named here
+/// is ours, so that it could never fetch upstream's program.
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
-    icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.filmcraft.png")),
-    accent: Some([0x8b, 0x5c, 0xf6]),
+    name: brand::PRODUCT,
+    tagline: brand::TAGLINE,
+    repo: "thegradespace/video",
+    developer: brand::COMPANY,
+    bundle_id_override: Some(brand::APP_ID),
+    icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/com.gradespace.video.png")),
+    accent: Some(brand::ACCENT),
     ..craft_update::suite::FILMCRAFT
 };
 

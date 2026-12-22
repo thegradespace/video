@@ -102,14 +102,16 @@ fn forbidden_roots(platform: Platform, env: &impl Fn(&str) -> Option<OsString>, 
         Platform::Windows => {
             // %APPDATA%\FilmCraft is the per-user data directory (autosave::default_data_dir);
             // %LOCALAPPDATA%\FilmCraft is fenced as well, so no future local cache can land there.
-            let mut roots =
-                ["APPDATA", "LOCALAPPDATA"].into_iter().map(|key| required_base(env, key).map(|p| p.join("FilmCraft"))).collect::<Result<Vec<_>, _>>()?;
+            let mut roots = ["APPDATA", "LOCALAPPDATA"]
+                .into_iter()
+                .map(|key| required_base(env, key).map(|p| p.join("Gradespace Video")))
+                .collect::<Result<Vec<_>, _>>()?;
             // The MSI's default per-user and per-machine folders (install-policy.wxi). A custom
             // install folder is not known here; the executable's own folder is fenced below.
-            roots.push(required_base(env, "LOCALAPPDATA")?.join("Programs").join("ArtCraft").join("FilmCraft"));
+            roots.push(required_base(env, "LOCALAPPDATA")?.join("Programs").join("Gradespace").join("Gradespace Video"));
             for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
                 if let Some(base) = env(key).filter(|v| !v.is_empty()) {
-                    roots.push(absolute(PathBuf::from(base), key)?.join("ArtCraft").join("FilmCraft"));
+                    roots.push(absolute(PathBuf::from(base), key)?.join("Gradespace").join("Gradespace Video"));
                 }
             }
             roots
@@ -123,27 +125,29 @@ fn forbidden_roots(platform: Platform, env: &impl Fn(&str) -> Option<OsString>, 
                     .into_iter()
                     .map(|(key, fallback)| xdg_base(env, key, fallback).map(|p| p.join("filmcraft")))
                     .collect::<Result<Vec<_>, _>>()?;
+            // Gradespace: our own data folder, next to the one upstream's program used.
+            roots.push(xdg_base(env, "XDG_DATA_HOME", ".local/share")?.join("gradespace-video"));
             roots.extend(["/usr/bin/filmcraft", "/usr/local/bin/filmcraft", "/opt/filmcraft"].map(PathBuf::from));
             let data = xdg_base(env, "XDG_DATA_HOME", ".local/share")?;
             // Dev builds write a desktop entry and its hicolor icons into the XDG data dir
             // (apps/filmcraft/src/dev_icon.rs); a Nightly profile is never inside them.
-            roots.push(data.join("applications").join("ai.storyteller.filmcraft.desktop"));
+            roots.push(data.join("applications").join("com.gradespace.video.desktop"));
             roots.push(data.join("icons").join("hicolor"));
-            roots.push(required_base(env, "HOME")?.join(".var/app/ai.storyteller.filmcraft"));
+            roots.push(required_base(env, "HOME")?.join(".var/app/com.gradespace.video"));
             roots
         }
         Platform::Mac => {
             let home = required_base(env, "HOME")?;
             let library = home.join("Library");
             vec![
-                library.join("Application Support/FilmCraft"),
-                library.join("Caches/FilmCraft"),
-                library.join("Caches/ai.storyteller.filmcraft"),
-                library.join("Preferences/FilmCraft"),
-                library.join("Preferences/ai.storyteller.filmcraft.plist"),
-                library.join("Saved Application State/ai.storyteller.filmcraft.savedState"),
-                home.join("Applications/FilmCraft.app"),
-                PathBuf::from("/Applications/FilmCraft.app"),
+                library.join("Application Support/Gradespace Video"),
+                library.join("Caches/Gradespace Video"),
+                library.join("Caches/com.gradespace.video"),
+                library.join("Preferences/Gradespace Video"),
+                library.join("Preferences/com.gradespace.video.plist"),
+                library.join("Saved Application State/com.gradespace.video.savedState"),
+                home.join("Applications/Gradespace Video.app"),
+                PathBuf::from("/Applications/Gradespace Video.app"),
             ]
         }
     };
@@ -163,7 +167,7 @@ fn private_subdirectory(root: &Path, name: impl AsRef<Path>, label: &str, platfo
     // The target's own ancestors decide this, not the profile's: an alias may otherwise point into
     // a Stable portable install that happens to sit inside the selected profile.
     if is_portable_layout(&child, platform) {
-        return Err(format!("the nightly {label} must not use a portable FilmCraft installation or its data folder"));
+        return Err(format!("the nightly {label} must not use a portable Gradespace Video installation or its data folder"));
     }
     match std::fs::metadata(&child) {
         Ok(metadata) if !metadata.is_dir() => return Err(format!("the nightly {label} must be a directory")),
@@ -243,7 +247,8 @@ fn private_regular_file(path: &Path, metadata: &std::fs::Metadata) -> Result<(),
 /// ordinary per-user paths, not a portable install's data directory.
 fn is_portable_layout(path: &Path, platform: Platform) -> bool {
     path.ancestors().enumerate().any(|(depth, ancestor)| {
-        ancestor.join(PORTABLE_MARKER).is_file() && (depth == 0 || ["filmcraft.exe", "filmcraft", "FilmCraft"].iter().any(|exe| ancestor.join(exe).is_file()))
+        ancestor.join(PORTABLE_MARKER).is_file()
+            && (depth == 0 || ["filmcraft.exe", "filmcraft", "Gradespace Video"].iter().any(|exe| ancestor.join(exe).is_file()))
     }) || path.ancestors().any(|ancestor| {
         let named_data = ancestor.file_name().is_some_and(|name| {
             if platform.ignores_case() { name.to_string_lossy().eq_ignore_ascii_case(PORTABLE_DATA_DIR) } else { name == PORTABLE_DATA_DIR }
@@ -299,7 +304,7 @@ fn validate_for(
     }
     let chosen = canonical_future(root)?;
     if is_portable_layout(root, platform) || is_portable_layout(&chosen, platform) {
-        return Err("the nightly root must not use a portable FilmCraft installation or its data folder".into());
+        return Err("the nightly root must not use a portable Gradespace Video installation or its data folder".into());
     }
     let exe = absolute(exe.ok_or("cannot establish the installation boundary")?.to_path_buf(), "the executable")?;
     let forbidden = forbidden_roots(platform, &env, &exe)?;
@@ -435,7 +440,7 @@ mod tests {
         fixture.env.insert("FLATPAK_ID".into(), filmcraft_ui_egui::os_window::NIGHTLY_PACKAGE_ID.into());
         assert_eq!(fixture.check(Platform::Linux, &sandbox).unwrap(), sandbox);
         // Only the Nightly Flatpak's own id may inherit a sandbox; every other one is refused.
-        fixture.env.insert("FLATPAK_ID".into(), "ai.storyteller.filmcraft".into());
+        fixture.env.insert("FLATPAK_ID".into(), "com.gradespace.video".into());
         assert!(fixture.refuse(Platform::Linux, &sandbox).contains("Flatpak"));
     }
 
@@ -490,10 +495,10 @@ mod tests {
         let mut fixture = Fixture::new();
         let data = fixture.root.join("xdg-data");
         fixture.env.insert("XDG_DATA_HOME".into(), data.clone().into_os_string());
-        for stable in [data.join("applications/ai.storyteller.filmcraft.desktop"), data.join("icons/hicolor")] {
+        for stable in [data.join("applications/com.gradespace.video.desktop"), data.join("icons/hicolor")] {
             assert!(fixture.refuse(Platform::Linux, &stable.join("nightly")).contains("overlap"));
         }
-        let flatpak = fixture.home().join(".var/app/ai.storyteller.filmcraft");
+        let flatpak = fixture.home().join(".var/app/com.gradespace.video");
         for candidate in [flatpak.clone(), flatpak.join("data/nightly")] {
             assert!(fixture.refuse(Platform::Linux, &candidate).contains("overlap"));
         }
@@ -510,17 +515,17 @@ mod tests {
     #[test]
     fn mac_fences_only_app_library_subtrees_and_the_entire_bundle() {
         let mut fixture = Fixture::new();
-        fixture.exe = fixture.root.join("install/FilmCraft Nightly.app/Contents/MacOS/FilmCraft");
+        fixture.exe = fixture.root.join("install/Gradespace Video Nightly.app/Contents/MacOS/Gradespace Video");
         std::fs::create_dir_all(fixture.exe.parent().unwrap()).unwrap();
         std::fs::write(&fixture.exe, b"fixture executable, never run").unwrap();
         let library = fixture.home().join("Library");
         for suffix in [
-            "Application Support/FilmCraft",
-            "Caches/FilmCraft",
-            "Caches/ai.storyteller.filmcraft",
-            "Preferences/FilmCraft",
-            "Preferences/ai.storyteller.filmcraft.plist",
-            "Saved Application State/ai.storyteller.filmcraft.savedState",
+            "Application Support/Gradespace Video",
+            "Caches/Gradespace Video",
+            "Caches/com.gradespace.video",
+            "Preferences/Gradespace Video",
+            "Preferences/com.gradespace.video.plist",
+            "Saved Application State/com.gradespace.video.savedState",
         ] {
             let stable = library.join(suffix);
             assert!(fixture.refuse(Platform::Mac, &stable.join("nightly")).contains("overlap"));
@@ -529,7 +534,7 @@ mod tests {
         let inside_resources = fixture.exe.parent().unwrap().parent().unwrap().join("Resources/profile");
         assert!(fixture.refuse(Platform::Mac, &inside_resources).contains("overlap"));
         assert!(!inside_resources.exists());
-        for bundle in [fixture.home().join("Applications/FilmCraft.app"), PathBuf::from("/Applications/FilmCraft.app")] {
+        for bundle in [fixture.home().join("Applications/Gradespace Video.app"), PathBuf::from("/Applications/Gradespace Video.app")] {
             assert!(!fixture.refuse(Platform::Mac, &bundle.join("profile")).is_empty());
         }
         let valid = library.join("Application Support/ArtCraftLauncher/nightly/profiles/filmcraft");
@@ -540,7 +545,7 @@ mod tests {
     fn windows_roaming_local_and_install_fences_remain_active() {
         let fixture = Fixture::new();
         for key in ["APPDATA", "LOCALAPPDATA"] {
-            let stable = PathBuf::from(fixture.get(key).unwrap()).join("FilmCraft");
+            let stable = PathBuf::from(fixture.get(key).unwrap()).join("Gradespace Video");
             assert!(fixture.refuse(Platform::Windows, &stable.join("nightly")).contains("overlap"));
             assert!(!stable.exists());
         }
@@ -552,17 +557,17 @@ mod tests {
     fn windows_default_msi_install_folders_are_fenced() {
         let mut fixture = Fixture::new();
         let local = PathBuf::from(fixture.get("LOCALAPPDATA").unwrap());
-        let per_user = local.join("Programs").join("ArtCraft").join("FilmCraft");
+        let per_user = local.join("Programs").join("Gradespace").join("Gradespace Video");
         assert!(fixture.refuse(Platform::Windows, &per_user.join("nightly")).contains("overlap"));
         for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
             let base = fixture.root.join(format!("machine {key}"));
             fixture.env.insert(key.into(), base.clone().into_os_string());
-            let machine = base.join("ArtCraft").join("FilmCraft");
+            let machine = base.join("Gradespace").join("Gradespace Video");
             assert!(fixture.refuse(Platform::Windows, &machine.join("nightly")).contains("overlap"));
             assert!(!machine.exists());
         }
-        let sibling = local.join("Programs").join("ArtCraft").join("ArtCraftLauncher").join("nightly").join("filmcraft");
-        assert!(fixture.check(Platform::Windows, &sibling).is_ok(), "the Launcher's own Programs sibling is not FilmCraft's install");
+        let sibling = local.join("Programs").join("Gradespace").join("ArtCraftLauncher").join("nightly").join("filmcraft");
+        assert!(fixture.check(Platform::Windows, &sibling).is_ok(), "the Launcher's own Programs sibling is not Gradespace Video's install");
     }
 
     #[test]
@@ -679,7 +684,7 @@ mod tests {
         fixture.env.insert("FILMCRAFT_DATA_DIR".into(), fixture.home().join("custom-stable").into_os_string());
         assert!(fixture.refuse(Platform::Linux, &candidate).contains("FILMCRAFT_DATA_DIR"));
         fixture.env.remove("FILMCRAFT_DATA_DIR");
-        fixture.env.insert("FLATPAK_ID".into(), "ai.storyteller.filmcraft".into());
+        fixture.env.insert("FLATPAK_ID".into(), "com.gradespace.video".into());
         assert!(fixture.refuse(Platform::Linux, &candidate).contains("Flatpak"));
         fixture.env.insert("FLATPAK_ID".into(), "ai.storyteller.filmcraft.nightly-v1".into());
         assert!(fixture.refuse(Platform::Linux, &candidate).contains("Flatpak"));
