@@ -187,6 +187,8 @@ pub struct TimelineView {
     pub a_scroll: f32,
     /// Fraction of the track area given to video tracks.
     pub split: f32,
+    /// The same on the Audio page, where the sound gets most of the room.
+    pub split_audio: f32,
     pub video_track_h: f32,
     pub audio_track_h: f32,
     pub header_w: f32,
@@ -234,6 +236,7 @@ impl Default for TimelineView {
             v_scroll: 0.0,
             a_scroll: 0.0,
             split: 0.5,
+            split_audio: 0.24,
             video_track_h: 60.0,
             audio_track_h: 56.0,
             header_w: 204.0,
@@ -548,6 +551,9 @@ pub struct UiState {
     /// Settings dialog (open when Some): page and the values being edited.
     #[serde(default)]
     pub settings: Option<crate::panels::settings::SettingsDraft>,
+    /// Sound Desk: the channel (track id) opened with its large knobs and curve.
+    #[serde(default)]
+    pub desk_open: Option<u64>,
     /// Audio Track Mixer: effects and sends section expanded.
     #[serde(default)]
     pub mixer_fx_open: bool,
@@ -1058,6 +1064,7 @@ impl Default for UiState {
             transcript_sel: None,
             transcript_search: String::new(),
             play_after_render: true,
+            desk_open: None,
             mixer_fx_open: false,
             mixer_hidden: Vec::new(),
             mixer_meter_input_only: false,

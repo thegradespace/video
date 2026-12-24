@@ -158,6 +158,7 @@ impl FilmcraftApp {
                 | PanelKind::Metadata
                 | PanelKind::LumetriScopes
                 | PanelKind::AudioTrackMixer
+                | PanelKind::SoundDesk
                 | PanelKind::Text
                 | PanelKind::Script
                 | PanelKind::ReferenceMonitor

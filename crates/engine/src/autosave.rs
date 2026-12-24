@@ -345,6 +345,9 @@ pub struct AudioPrefs {
     pub music_target_lufs: f64,
     pub sfx_target_lufs: f64,
     pub ambience_target_lufs: f64,
+    /// Sounds saved from the Sound Desk's channels.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub desk_sounds: Vec<crate::desk::SavedSound>,
 }
 
 impl Default for AudioPrefs {
@@ -371,6 +374,7 @@ impl Default for AudioPrefs {
             music_target_lufs: -25.0,
             sfx_target_lufs: -21.0,
             ambience_target_lufs: -30.0,
+            desk_sounds: Vec::new(),
         }
     }
 }

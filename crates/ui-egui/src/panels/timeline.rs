@@ -330,7 +330,9 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let caption_area = Rect::from_min_max(pos2(rect.min.x, content.min.y), pos2(content.max.x, content.min.y + cap_n as f32 * super::timeline_captions::ROW_H));
     let cap_h = if cap_n > 0 { caption_area.height() + DIVIDER_H } else { 0.0 };
     let tracks_area = Rect::from_min_max(pos2(content.min.x, content.min.y + cap_h), content.max);
-    let split_y = tracks_area.min.y + (tracks_area.height() - DIVIDER_H) * app.ui.timeline.split;
+    let sound_page = app.ui.workspace == "Audio";
+    let split = if sound_page { app.ui.timeline.split_audio } else { app.ui.timeline.split };
+    let split_y = tracks_area.min.y + (tracks_area.height() - DIVIDER_H) * split;
     let video_area = Rect::from_min_max(pos2(rect.min.x, tracks_area.min.y), pos2(content.max.x, split_y));
     let audio_area = Rect::from_min_max(pos2(rect.min.x, split_y + DIVIDER_H), pos2(content.max.x, tracks_area.max.y - MASTER_H));
     let vh = app.ui.timeline.video_track_h;
@@ -417,8 +419,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         ctx.set_cursor_icon(CursorIcon::ResizeVertical);
     }
     if div_resp.dragged() {
-        let f = app.ui.timeline.split + div_resp.drag_delta().y / (tracks_area.height() - DIVIDER_H).max(1.0);
-        app.ui.timeline.split = f.clamp(0.1, 0.9);
+        let f = (split + div_resp.drag_delta().y / (tracks_area.height() - DIVIDER_H).max(1.0)).clamp(0.1, 0.9);
+        if sound_page {
+            app.ui.timeline.split_audio = f;
+        } else {
+            app.ui.timeline.split = f;
+        }
     }
     // master track
     let master = Rect::from_min_max(pos2(rect.min.x, tracks_area.max.y - MASTER_H), pos2(content.max.x, tracks_area.max.y));

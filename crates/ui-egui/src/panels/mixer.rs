@@ -78,7 +78,7 @@ pub fn pos_to_db(p: f32) -> f64 {
     FADER_MAX_DB
 }
 
-fn db_text(db: f64) -> String {
+pub(super) fn db_text(db: f64) -> String {
     if db <= FADER_MIN_DB { "-∞".into() } else { format!("{db:.1}") }
 }
 
@@ -379,7 +379,7 @@ pub fn track_mixer(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
 /// Horizontal scrolling of a row of strips `total` wide shown in `avail` from `x0`: the wheel (and
 /// Shift + wheel) over `body`, and a knob along its bottom edge (`<key>.scroll`). Returns the offset
 /// and the height the scrollbar takes (0 when everything fits).
-fn strip_scroll(app: &mut FilmcraftApp, ui: &egui::Ui, body: Rect, x0: f32, total: f32, avail: f32, key: &str) -> (f32, f32) {
+pub(super) fn strip_scroll(app: &mut FilmcraftApp, ui: &egui::Ui, body: Rect, x0: f32, total: f32, avail: f32, key: &str) -> (f32, f32) {
     let t = app.tokens;
     let max_off = (total - avail).max(0.0);
     let off_id = egui::Id::unique(format!("{key}-hscroll"));
@@ -406,7 +406,7 @@ fn strip_scroll(app: &mut FilmcraftApp, ui: &egui::Ui, body: Rect, x0: f32, tota
     (off, if max_off > 0.0 { 12.0 } else { 0.0 })
 }
 
-fn run_actions(app: &mut FilmcraftApp, ctx: &egui::Context, acts: Vec<(String, Value)>) {
+pub(super) fn run_actions(app: &mut FilmcraftApp, ctx: &egui::Context, acts: Vec<(String, Value)>) {
     for (id, p) in acts {
         let r = if filmcraft_engine::find_command(&id).is_some() {
             app.session.execute(&id, p).map(|_| ()).map_err(|e| e.to_string())

@@ -349,8 +349,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         });
         let col = match (can_hear, resp.hovered()) {
             (false, _) => t.text_faint,
-            (true, true) => t.accent_hover,
-            (true, false) => t.accent,
+            (true, true) => t.text,
+            (true, false) => t.hot_text,
         };
         icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 8.0, r.center().y), vec2(14.0, 14.0)), Icon::Play, col);
         ui.painter().text(pos2(r.min.x + 22.0, r.center().y), Align2::LEFT_CENTER, "Hear this voice", Tokens::semibold(12.0), col);

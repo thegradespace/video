@@ -30,6 +30,7 @@ pub enum PanelKind {
     Tools,
     AudioMeters,
     AudioTrackMixer,
+    SoundDesk,
     LumetriColor,
     LumetriScopes,
     EssentialGraphics,
@@ -47,7 +48,7 @@ pub enum PanelKind {
 }
 
 impl PanelKind {
-    pub const ALL: [PanelKind; 30] = [
+    pub const ALL: [PanelKind; 31] = [
         PanelKind::Project,
         PanelKind::MediaBrowser,
         PanelKind::Libraries,
@@ -64,6 +65,7 @@ impl PanelKind {
         PanelKind::Tools,
         PanelKind::AudioMeters,
         PanelKind::AudioTrackMixer,
+        PanelKind::SoundDesk,
         PanelKind::LumetriColor,
         PanelKind::LumetriScopes,
         PanelKind::EssentialGraphics,
@@ -97,6 +99,7 @@ impl PanelKind {
             PanelKind::Tools => "Tools",
             PanelKind::AudioMeters => "Audio Meters",
             PanelKind::AudioTrackMixer => "Audio Track Mixer",
+            PanelKind::SoundDesk => "Sound Desk",
             PanelKind::LumetriColor => "Color Grading",
             PanelKind::LumetriScopes => "Video Scopes",
             PanelKind::EssentialGraphics => "Essential Graphics",
@@ -261,6 +264,9 @@ pub struct ViewPrefs {
     pub left: Vec<SavedWorkspace>,
     /// The app has moved this user to the layouts of [`LAYOUTS`] once ([`WorkspacePrefs::adopt_layouts`]).
     pub adopted: bool,
+    /// The Audio page this user remembers has had the Sound Desk put on it once.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub desk_adopted: bool,
 }
 
 impl ViewPrefs {
@@ -318,8 +324,9 @@ impl WorkspacePrefs {
     /// The first launch with [`LAYOUTS`]: open with the first of them, and keep the arrangement the user had, if
     /// they had changed it, as a workspace of its own. `false` when that was done before.
     pub fn adopt_layouts(&mut self) -> bool {
+        let desk = self.adopt_desk();
         if self.view.adopted {
-            return false;
+            return desk;
         }
         self.view.adopted = true;
         if let Some(mut last) = self.last.take()
@@ -335,6 +342,20 @@ impl WorkspacePrefs {
             self.saved.push(last);
         }
         self.current = LAYOUTS[0].to_owned();
+        true
+    }
+
+    /// The first launch with the Sound Desk: the Audio page opens with it, not as it was left before there was one.
+    fn adopt_desk(&mut self) -> bool {
+        if self.view.desk_adopted {
+            return false;
+        }
+        self.view.desk_adopted = true;
+        let old = |l: &SavedWorkspace| l.name == "Audio" && !read_saved(l).is_some_and(|w| w.layout().contains(&PanelKind::SoundDesk));
+        self.view.left.retain(|l| !old(l));
+        if self.last.as_ref().is_some_and(old) {
+            self.last = None;
+        }
         true
     }
 
@@ -796,11 +817,11 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
             vsplit(Ratio(0.6), hsplit(SplitSize::FixedFirst(440.0), tabs(&[Text, Script], 0), tabs(&[Program, Source], 0)), timeline()),
             tabs(&[EssentialGraphics, Properties], 0),
         ),
-        // The sound tracks across the top with a small picture beside them, and the mixer under them.
-        "Audio" => hsplit(
-            SplitSize::FixedFirst(DRAWER_WIDTH),
-            tabs(&[EssentialSound, TextToSpeech], 0),
-            vsplit(Ratio(0.5), timeline(), hsplit(Ratio(0.62), tabs(&[AudioTrackMixer, AudioClipMixer, EffectControls], 0), tabs(&[Program, Source], 0))),
+        // The sound tracks and a small picture across the top, over a mixing desk as wide as the window.
+        "Audio" => vsplit(
+            Ratio(0.34),
+            hsplit(SplitSize::FixedSecond(400.0), tabs(&[Timeline], 0), tabs(&[Program, Source], 0)),
+            tabs(&[SoundDesk, EssentialSound, TextToSpeech, AudioTrackMixer, AudioClipMixer, EffectControls], 0),
         ),
         "Effects" => vsplit(
             Ratio(0.6),

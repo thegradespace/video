@@ -139,6 +139,14 @@ const QUIET: &[&str] = &[
     // dragged, typed in or double-clicked
     "*.fader",
     "*.pan",
+    "*.gain",
+    "*.lowCut",
+    "*.low",
+    "*.mid",
+    "*.high",
+    "*.comp",
+    "*.reverb",
+    "desk.scroll",
     "*.resize",
     "*.volume",
     "*.picture",
@@ -338,5 +346,17 @@ fn sweep_inspectors() {
 #[test]
 #[ignore = "clicks every control in a fresh app; run it before a release"]
 fn sweep_sound() {
-    sweep(&["AudioMeters", "AudioTrackMixer", "AudioClipMixer", "EssentialSound", "TextToSpeech", "Metadata", "Script", "Events", "Progress", "ProjectNotes"]);
+    sweep(&[
+        "AudioMeters",
+        "SoundDesk",
+        "AudioTrackMixer",
+        "AudioClipMixer",
+        "EssentialSound",
+        "TextToSpeech",
+        "Metadata",
+        "Script",
+        "Events",
+        "Progress",
+        "ProjectNotes",
+    ]);
 }

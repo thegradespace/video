@@ -70,6 +70,7 @@ impl Driver {
 fn audio_chrome_switches_between_themes() {
     let mut d = Driver::demo();
     d.ok("ui.set", json!({"workspace": "Audio"}));
+    d.ok("ui.panel.show", json!({"panel": "AudioTrackMixer"}));
     for theme in ["light", "dark", "medium"] {
         d.ok("ui.set", json!({"theme": theme}));
         d.frames(3);
@@ -83,6 +84,7 @@ fn audio_chrome_switches_between_themes() {
 fn track_mixer_controls_by_id_and_by_drag() {
     let mut d = Driver::demo();
     d.ok("ui.set", json!({"workspace": "Audio"}));
+    d.ok("ui.panel.show", json!({"panel": "AudioTrackMixer"}));
     d.frames(3);
     let ids = d.ids("mixer.");
     for id in [
@@ -133,6 +135,7 @@ fn track_mixer_controls_by_id_and_by_drag() {
 fn recording_a_touch_pass_from_the_fader() {
     let mut d = Driver::demo();
     d.ok("ui.set", json!({"workspace": "Audio"}));
+    d.ok("ui.panel.show", json!({"panel": "AudioTrackMixer"}));
     d.frames(3);
     d.exec("mixer.setStrip", json!({"strip": "A1", "mode": "Touch"}));
     d.exec("playhead.set", json!({"seconds": 1.0}));
@@ -373,12 +376,16 @@ fn audio_gain_dialog_normalizes_the_selection() {
 /// window sleep. Run only frames requested by egui; forcing frames would hide the original bug.
 #[test]
 fn paused_meters_repaint_without_input_and_settle_after_release() {
-    for workspace in ["Editing", "Audio"] {
+    for (workspace, panel, prefix) in
+        [("Editing", None, "audioMeters.channel."), ("Audio", None, "desk.main.meter"), ("Audio", Some("AudioTrackMixer"), "mixer.Mix.meter")]
+    {
         let mut d = Driver::demo_with_step_dt(Some(0.1));
         d.ok("ui.set", json!({"workspace": workspace}));
+        if let Some(panel) = panel {
+            d.ok("ui.panel.show", json!({"panel": panel}));
+        }
         d.ok("ui.playback", json!({"action": "play"}));
         d.frames(10);
-        let prefix = if workspace == "Audio" { "mixer.Mix.meter" } else { "audioMeters.channel." };
         let playing = d.ok("ui.elements", json!({"prefix": prefix}));
         let labels = |elements: &Value| elements.as_array().unwrap().iter().map(|e| e["label"].as_str().unwrap().to_string()).collect::<Vec<_>>();
         let active = labels(&playing);

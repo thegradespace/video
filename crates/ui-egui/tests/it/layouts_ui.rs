@@ -57,7 +57,7 @@ fn each_side_menu_item_opens_its_own_page_and_edit_comes_back() {
         ("Media", "Media", &[PanelKind::MediaBrowser, PanelKind::Project, PanelKind::Source][..]),
         ("Titles", "Titles", &[PanelKind::EssentialGraphics, PanelKind::Program]),
         ("Captions", "Captions and Graphics", &[PanelKind::Text, PanelKind::Program]),
-        ("Audio", "Audio", &[PanelKind::AudioTrackMixer, PanelKind::EssentialSound, PanelKind::AudioMeters, PanelKind::Program]),
+        ("Audio", "Audio", &[PanelKind::SoundDesk, PanelKind::Program]),
         ("Effects", "Effects", &[PanelKind::Effects, PanelKind::EffectControls, PanelKind::Program]),
         ("Colour", "Color", &[PanelKind::LumetriColor, PanelKind::LumetriScopes, PanelKind::Program]),
         ("Maps", "Generate", &[PanelKind::Generate, PanelKind::Program]),

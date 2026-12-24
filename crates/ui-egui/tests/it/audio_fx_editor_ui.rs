@@ -123,6 +123,7 @@ fn track_fx_editor_from_the_mixer_slot() {
     let mut d = Driver::demo();
     d.exec("mixer.addInsert", json!({"strip": "A1", "effect": "multiband_compressor"}));
     d.ok("ui.set", json!({"workspace": "Audio"}));
+    d.ok("ui.panel.show", json!({"panel": "AudioTrackMixer"}));
     d.frames(3);
     d.click("mixer.showEffects");
     d.click("mixer.A1.fx.0");
@@ -165,6 +166,7 @@ fn any_mixer_insert_can_be_edited() {
     let mut d = Driver::demo();
     d.exec("mixer.addInsert", json!({"strip": "A1", "effect": "highpass"}));
     d.ok("ui.set", json!({"workspace": "Audio"}));
+    d.ok("ui.panel.show", json!({"panel": "AudioTrackMixer"}));
     d.frames(3);
     d.click("mixer.showEffects");
     d.click("mixer.A1.fx.0");
