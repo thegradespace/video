@@ -16,16 +16,24 @@ Gradespace Ltd and is not affiliated with or endorsed by the ArtCraft team.
   themes. Files it exports name Gradespace Video as the program that wrote them.
 - **No upstream services.** It never asks upstream's servers for updates (new versions come from
   Gradespace), and it offers no links to upstream's website or chat.
+- **More to edit with.** Layouts to choose from and a page for each job, a Sound Desk, one-click camera moves and film
+  looks, map openings, and clips, music and voices made with your own fal, kie.ai or ElevenLabs key.
 - **Your settings carry over.** On first start it copies the settings of an earlier FilmCraft
   installation into its own folder, and leaves that installation's folder as it was. Projects
   and keyboard presets saved by FilmCraft open as before.
 
+## Download
+
+Early access, free, for Macs with Apple Silicon (M1 or later) and macOS 11 or later. Get it through
+[Gradespace Suite](https://thegradespace.com/suite), which also keeps it up to date, or from this repository's
+[releases](https://github.com/thegradespace/video/releases). Builds are signed by Gradespace Ltd and notarised by
+Apple. [The guide](docs/guide.md) covers cutting, camera moves, colour, effects and sound.
+
 ## Status
 
-Early. The version follows upstream's stable release 0.21.1. Builds are not yet signed for
-distribution: a build made with `scripts/gs-mac-app.sh` without a signing identity runs only on
-the Mac that built it. Only the Apple Silicon Mac build is made for now. The Windows and Linux
-packaging carries our names and ids but has not been built.
+Early. The version follows upstream's stable release 0.21.1; our patch number is upstream's plus 100 or more, so our
+tags never clash with theirs. Only the Apple Silicon Mac build is made for now. The Windows and Linux packaging
+carries our names and ids but has not been built.
 
 Not rebranded, so do not use them: upstream's Nightly channel scripts (`packaging/nightly-*`)
 and FreeBSD packaging. This repository runs none of upstream's GitHub workflows; they were

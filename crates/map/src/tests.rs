@@ -5,7 +5,7 @@ use std::time::Duration;
 use filmcraft_generate::{Control, Transport};
 use filmcraft_time::FrameRate;
 
-use crate::place::{SEARCH, coordinates, find};
+use crate::place::{coordinates, read};
 use crate::tile::{Fill, Line, Size, UNIT};
 use crate::{Film, From, Look, film, tile};
 
@@ -99,7 +99,7 @@ fn links_and_coordinates_need_no_search() {
     }
 }
 
-/// Stands in for both services and writes down what was asked.
+/// Stands in for the map service and writes down what was asked.
 #[derive(Default)]
 struct Net {
     asked: Mutex<Vec<String>>,
@@ -118,12 +118,6 @@ impl Transport for Net {
         }
         Ok(match url {
             "https://tiles.openfreemap.org/planet" => (200, br#"{"tiles":["https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf"]}"#.to_vec()),
-            u if u.starts_with(SEARCH) && u.contains("nowhere") => (200, b"[]".to_vec()),
-            u if u.starts_with(SEARCH) => (
-                200,
-                br#"[{"name":"Example Church","display_name":"Example Church, High Street, Town","lat":"51.508","lon":"-0.128"},{"display_name":"broken"}]"#
-                    .to_vec(),
-            ),
             _ => (200, self.square.clone()),
         })
     }
@@ -133,23 +127,25 @@ impl Transport for Net {
 }
 
 #[test]
-fn a_place_is_looked_up_once() {
-    let net = Net::default();
-    let places = find(&net, SEARCH, "  Example   Church & Hall ").unwrap();
-    assert_eq!(places.len(), 1);
-    assert_eq!((places[0].name.as_str(), places[0].lat), ("Example Church", 51.508));
-    assert_eq!(find(&net, SEARCH, "Example Church & Hall").unwrap(), places);
-    let asked = net.asked.lock().unwrap().clone();
-    assert_eq!(asked.len(), 1, "a remembered answer is not asked for again");
-    assert!(asked[0].contains("q=Example%20Church%20%26%20Hall&"), "{asked:?}");
-    drop(asked);
-
-    // a link never leaves the computer
-    assert_eq!(find(&net, SEARCH, "https://www.google.com/maps/@51.508,-0.128,15z").unwrap()[0].lon, -0.128);
-    assert!(find(&net, SEARCH, "https://maps.app.goo.gl/abc").unwrap_err().contains("no coordinates"));
-    assert_eq!(net.asked.lock().unwrap().len(), 1);
-    assert!(find(&net, SEARCH, "nowhere at all").unwrap_err().starts_with("Nothing was found"));
-    assert!(find(&Net { refuse: true, ..Default::default() }, SEARCH, "some other place").unwrap_err().contains("503"));
+fn a_link_gives_the_place_and_its_name() {
+    let named = |text: &str| read(text).unwrap().name;
+    assert_eq!(named("https://www.google.com/maps/place/Example+Church+%26+Hall/@51.5,-0.1,17z/data=!3d51.508!4d-0.128"), "Example Church & Hall");
+    assert_eq!(named("https://maps.apple.com/place?coordinate=51.508%2C-0.128&name=Caf%C3%A9%20Square"), "Café Square");
+    assert_eq!(named("https://maps.apple.com/?ll=51.508,-0.128&q=Square"), "Square");
+    for none in [
+        "51.508, -0.128",
+        "https://www.google.com/maps/@51.508,-0.128,15z",
+        "https://www.google.com/maps?q=51.508,-0.128",
+        "https://www.google.com/maps/place/51%C2%B030'28.8%22N/@51.508,-0.128,17z",
+    ] {
+        assert_eq!(named(none), "", "{none}");
+    }
+    assert_eq!(read(" 51.508, -0.128 ").unwrap().detail, "51.50800, -0.12800");
+    assert!(read("https://maps.app.goo.gl/abc").unwrap_err().contains("no position"));
+    assert!(read("Example Church").unwrap_err().contains("paste its link"));
+    // odd escapes are kept, never a panic
+    assert_eq!(named("https://maps.apple.com/?ll=1,2&q=100%"), "100%");
+    assert_eq!(named("https://maps.apple.com/?ll=1,2&q=%é%2"), "%é%2");
 }
 
 fn small() -> Film {

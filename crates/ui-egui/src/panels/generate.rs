@@ -16,7 +16,7 @@
 //! `generate.source.<frame|words>`, `generate.length`, `generate.filmLength`, `generate.place`,
 //! `generate.job.<extend|effect|sound|change>`, `generate.effect.<id>`, `generate.sharpness.<720p|1080p>`,
 //! `generate.loadVoices`, `generate.voice`, `generate.make`, `generate.send`, `generate.back`,
-//! `generate.stop`, `generate.map.search`, `generate.map.find`, `generate.map.found.<n>`,
+//! `generate.stop`, `generate.map.search`,
 //! `generate.map.title`, `generate.map.from.<world|country|city>`, `generate.map.look.<night|paper|clear>`,
 //! `generate.map.length`, `generate.map.make`, `generate.fetch.<n>`, `generate.keys`, `generate.key.<service>`,
 //! `generate.key.<service>.save`, `generate.key.<service>.remove`, `generate.key.<service>.get`.
@@ -146,7 +146,6 @@ pub(crate) type Goal = Option<(u64, Spot)>;
 enum Done {
     Files(Vec<PathBuf>),
     Voices(Vec<Voice>),
-    Places(Vec<Place>),
 }
 
 /// The one request under way.
@@ -182,13 +181,11 @@ pub struct MapUi {
     pub look: filmcraft_map::Look,
     pub seconds: f64,
     pub chosen: Option<Place>,
-    #[serde(skip)]
-    pub found: Vec<Place>,
 }
 
 impl Default for MapUi {
     fn default() -> Self {
-        Self { search: String::new(), title: String::new(), from: Default::default(), look: Default::default(), seconds: 8.0, chosen: None, found: Vec::new() }
+        Self { search: String::new(), title: String::new(), from: Default::default(), look: Default::default(), seconds: 8.0, chosen: None }
     }
 }
 
@@ -278,7 +275,6 @@ enum Action {
     SaveKey(usize),
     RemoveKey(usize),
     GetKey(usize),
-    FindPlace,
     Fly,
 }
 
@@ -392,7 +388,7 @@ fn request(app: &FilmcraftApp) -> Result<Request, String> {
 /// The flight the Map tab describes, in the size and rate of the open film.
 fn flight(app: &FilmcraftApp) -> Result<filmcraft_map::Film, String> {
     let d = &app.ui.generate.map;
-    let place = d.chosen.as_ref().ok_or("Find the place first.")?;
+    let place = d.chosen.as_ref().ok_or("Paste a map link or coordinates first.")?;
     let (w, h, rate) = app.session.active_sequence().map_or((1920, 1080, FrameRate::FPS_25), |q| (q.settings.width, q.settings.height, q.settings.frame_rate));
     let shrink = (3840.0 / f64::from(w.max(h).max(1))).min(1.0);
     let even = |n: u32| ((f64::from(n) * shrink / 2.0).round() as u32 * 2).max(16);
@@ -489,13 +485,6 @@ fn poll(app: &mut FilmcraftApp) {
             let n = list.len();
             app.ui.generate.voices = list;
             (true, format!("{n} voices from your ElevenLabs account."))
-        }
-        Ok(Done::Places(places)) => {
-            if let [only] = places.as_slice() {
-                choose(&mut app.ui.generate.map, only.clone());
-            }
-            app.ui.generate.map.found = places;
-            return;
         }
         Ok(Done::Files(files)) => take_in(app, &files, running.place),
         Err(e) => (false, e),
@@ -614,45 +603,31 @@ fn length(long: &mut bool, ui: &mut egui::Ui, t: &Tokens, seen: &mut dyn FnMut(&
 }
 
 /// The Map tab's fields.
-fn map_fields(d: &mut MapUi, ui: &mut egui::Ui, t: &Tokens, w: f32, seen: &mut dyn FnMut(&egui::Ui, &str, &egui::Response, &str)) -> Option<Action> {
-    let mut action = None;
+fn map_fields(d: &mut MapUi, ui: &mut egui::Ui, t: &Tokens, w: f32, seen: &mut dyn FnMut(&egui::Ui, &str, &egui::Response, &str)) {
     heading(ui, t, tl!("Where"));
-    ui.horizontal(|ui| {
-        let edit = egui::TextEdit::singleline(&mut d.search)
-            .align(egui::Align2::LEFT_CENTER)
-            .hint_text(tl!("Address, postcode or map link"))
-            .desired_width((w - 70.0).max(90.0))
-            .char_limit(2000);
-        let r = crate::widgets::accessible_name(ui.add(edit), tl!("Where"));
-        seen(ui, "map.search", &r, "Where");
-        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if r.changed() {
-            d.found.clear();
-            d.chosen = None;
-        }
-        let r = ui.add_enabled(!d.search.trim().is_empty(), egui::Button::new(tl!("Find")));
-        seen(ui, "map.find", &r, "Find");
-        if r.clicked() || (enter && !d.search.trim().is_empty()) {
-            action = Some(Action::FindPlace);
-        }
-    });
-    if d.found.is_empty() {
-        match &d.chosen {
-            Some(place) => note(ui, t, &place.detail),
-            None => note(ui, t, tl!("Find sends these words to OpenStreetMap's search. Coordinates and full map links are read here and sent nowhere.")),
+    let edit = egui::TextEdit::singleline(&mut d.search)
+        .align(egui::Align2::LEFT_CENTER)
+        .hint_text(tl!("Paste a map link or coordinates"))
+        .desired_width(w)
+        .char_limit(2000);
+    let r = crate::widgets::accessible_name(ui.add(edit), tl!("Where"));
+    seen(ui, "map.search", &r, "Where");
+    if r.changed() {
+        match filmcraft_map::place::read(&d.search) {
+            Ok(place) => choose(d, place),
+            Err(_) => d.chosen = None,
         }
     }
-    let mut picked = None;
-    for (i, place) in d.found.iter().enumerate() {
-        let on = d.chosen.as_ref() == Some(place);
-        let r = ui.radio(on, egui::RichText::new(&place.detail).size(12.0));
-        seen(ui, &format!("map.found.{i}"), &r, &place.detail);
-        if r.clicked() {
-            picked = Some(place.clone());
+    match &d.chosen {
+        Some(place) => note(ui, t, &tlf!("Found: {place}", place = place.detail)),
+        None if d.search.trim().is_empty() => {
+            note(
+                ui,
+                t,
+                tl!("Find the place in Google Maps or Apple Maps, copy its link and paste it here. The link is read on this computer and sent nowhere."),
+            );
         }
-    }
-    if let Some(place) = picked {
-        choose(d, place);
+        None => note(ui, t, &filmcraft_map::place::read(&d.search).err().unwrap_or_default()),
     }
     heading(ui, t, tl!("Name on the map"));
     let r = ui.add(
@@ -681,7 +656,6 @@ fn map_fields(d: &mut MapUi, ui: &mut egui::Ui, t: &Tokens, w: f32, seen: &mut d
     heading(ui, t, tl!("Length"));
     let r = ui.add(crate::widgets::number_drag(&mut d.seconds).range(4.0..=20.0).speed(0.1).fixed_decimals(1).suffix(" s"));
     seen(ui, "map.length", &r, "Length");
-    action
 }
 
 fn heading(ui: &mut egui::Ui, t: &Tokens, text: &str) {
@@ -741,7 +715,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             if d.kind == Kind::Clip {
                 clip_fields(d, target.as_ref(), ui, &t, w, &mut seen);
             } else if d.kind == Kind::Map {
-                action = map_fields(&mut d.map, ui, &t, w, &mut seen);
+                map_fields(&mut d.map, ui, &t, w, &mut seen);
             } else {
                 let (title, hint) = match d.kind {
                     Kind::Video => (tl!("Describe the shot"), tl!("For example: slow push in, soft morning light, leaves moving gently")),
@@ -1007,14 +981,6 @@ fn act(app: &mut FilmcraftApp, ctx: &egui::Context, action: Action) {
             }
             Err(e) => app.ui.generate.message = Some((false, e)),
         },
-        Action::FindPlace => {
-            let words = app.ui.generate.map.search.clone();
-            app.ui.generate.map.chosen = None;
-            begin(app, ctx, None, move |control| {
-                control.set("Looking for the place");
-                filmcraft_map::place::find(&Https::default(), filmcraft_map::place::SEARCH, &words).map(Done::Places)
-            });
-        }
         Action::Fly => match flight(app) {
             Ok(film) => {
                 let place = place_now(app);

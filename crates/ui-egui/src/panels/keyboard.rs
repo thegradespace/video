@@ -137,8 +137,8 @@ pub const COMMANDS: &[UiCommand] = &[
     uic!("app.quit", "Quit Gradespace Video", [], Some("Cmd+Q")),
 ];
 
-/// FilmCraft's documentation (Help ▸ FilmCraft Help…, F1).
-pub const HELP_URL: &str = "https://github.com/storytold/filmcraft/tree/main/docs";
+/// The guide (Help ▸ Gradespace Video Help…, F1).
+pub const HELP_URL: &str = "https://github.com/thegradespace/video/blob/gradespace/docs/guide.md";
 
 const HEIGHT_STEP: f32 = 12.0;
 const MIN_TRACK_H: f32 = 24.0;

@@ -81,7 +81,7 @@ impl FilmcraftApp {
 
 /// What Help ▸ Check for Updates says: this copy is not updated from upstream's releases.
 pub fn gradespace_check() -> String {
-    format!("This copy of {} does not update itself. New versions come from Gradespace.", crate::brand::PRODUCT)
+    format!("This copy of {} does not update itself. Gradespace Suite tells you about new versions and installs them.", crate::brand::PRODUCT)
 }
 
 pub(crate) fn check(app: &mut FilmcraftApp) -> Result<Value, String> {
@@ -328,7 +328,7 @@ mod tests {
         let mut app = FilmcraftApp::new(filmcraft_engine::Session::default());
         app.set_startup_update_check(true);
         let answer = check(&mut app).expect("a check is answered");
-        assert_eq!(answer["message"], "This copy of Gradespace Video does not update itself. New versions come from Gradespace.");
+        assert_eq!(answer["message"], "This copy of Gradespace Video does not update itself. Gradespace Suite tells you about new versions and installs them.");
         assert!(!app.updates_rt.check_requested && !app.updates_rt.manual_window_open, "no check was queued");
         let notice = app.notice.as_ref().expect("the notice is shown");
         assert_eq!(notice.title, "Gradespace Video");

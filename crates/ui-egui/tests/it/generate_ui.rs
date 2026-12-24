@@ -139,22 +139,24 @@ fn a_flight_needs_a_place_and_no_key() {
     d.click("generate.map.make");
     d.frames(3);
     assert!(d.app().ui.generate.running.is_none(), "no place, no flight");
-    let place = |name: &str, detail: &str, lat: f64| filmcraft_map::place::Place { name: name.into(), detail: detail.into(), lat, lon: -0.128 };
-    d.app().ui.generate.map.search = "Example Church".into();
-    d.app().ui.generate.map.found = vec![
-        place("Example Church", "Example Church, High Street, Town", 51.5),
-        place("Example Church Hall", "Example Church Hall, Low Road, Other Town", 52.5),
-    ];
-    d.frames(3);
-    d.click("generate.map.found.0");
-    d.frames(3);
+    let paste = |d: &mut Driver, text: &str| {
+        d.click("generate.map.search");
+        d.frames(2);
+        d.ok("ui.key", json!({"key": "Cmd+A"}));
+        d.ok("ui.type", json!({"text": text}));
+        d.frames(6);
+    };
+    paste(&mut d, "https://www.google.com/maps/place/Example+Church/@51.5,-0.128,17z");
+    assert_eq!(d.app().ui.generate.map.chosen.as_ref().map(|p| p.lat), Some(51.5));
     assert_eq!(d.app().ui.generate.map.title, "Example Church");
-    d.click("generate.map.found.1");
-    d.frames(3);
-    assert_eq!(d.app().ui.generate.map.title, "Example Church Hall", "the name follows the place");
+    paste(&mut d, "https://maps.apple.com/?ll=52.5,-0.128&q=Example%20Hall");
+    assert_eq!(d.app().ui.generate.map.title, "Example Hall", "the name follows the place");
+    paste(&mut d, "Example Church, High Street");
+    assert!(d.app().ui.generate.map.chosen.is_none() && d.app().ui.generate.running.is_none(), "words are not looked up");
+    d.picture("map-words");
+    paste(&mut d, "https://www.google.com/maps/place/Example+Church/@51.5,-0.128,17z");
     d.app().ui.generate.map.title = "Our church".into();
-    d.click("generate.map.found.0");
-    d.frames(3);
+    paste(&mut d, "https://maps.apple.com/?ll=52.5,-0.128&q=Example%20Hall");
     assert_eq!(d.app().ui.generate.map.title, "Our church", "the user's own name stays");
     d.click("generate.map.look.paper");
     d.click("generate.map.from.world");
