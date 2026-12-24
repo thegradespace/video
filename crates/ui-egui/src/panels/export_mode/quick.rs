@@ -138,11 +138,12 @@ pub fn quick_export(app: &mut FilmcraftApp, ctx: &egui::Context, anchor: egui::P
         app.ui.export.quick_path = p;
     }
     if go && !busy {
-        let p = json!({"preset": app.ui.export.quick_preset, "path": app.ui.export.quick_path});
-        match app.session.execute("export.quick", p) {
+        let preset = app.ui.export.quick_preset.clone();
+        let path = filmcraft_engine::export_tools::expand_home(app.ui.export.quick_path.trim());
+        app.export_to(path, move |app, path| match app.session.execute("export.quick", json!({"preset": preset, "path": path})) {
             Ok(v) => app.ui.status = tlf!("Quick Export: {path}", path = v["path"].as_str().unwrap_or("")),
             Err(e) => app.ui.status = e.to_string(),
-        }
+        });
         close = true;
     }
     if close || crate::widgets::escape_closes(ctx) || (clicked_elsewhere && !toggled) {

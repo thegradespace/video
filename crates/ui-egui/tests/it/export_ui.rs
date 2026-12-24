@@ -362,6 +362,55 @@ fn export_button_and_quick_export_popup() {
     assert!(!d.app().ui.export.quick_open);
 }
 
+/// An export never replaces a file without asking: Keep Both writes beside it, Cancel writes
+/// nothing, Replace writes over it. An export waiting in the queue holds its name too.
+#[test]
+fn exports_ask_before_replacing_a_file() {
+    let mut d = Driver::new("replace");
+    let file = d.path("Main Edit.wav");
+    std::fs::write(&file, "an earlier export").unwrap();
+    let kept = |file: &str| std::fs::read(file).unwrap() == b"an earlier export";
+    let loc = d.dir.to_string_lossy().to_string();
+    d.ok("ui.set", json!({"mode": "export"}));
+    d.ok("ui.set", json!({"export": {"preset": "Waveform Audio 48 kHz 16-bit", "location": loc, "fileName": "Main Edit", "range": "custom", "customStart": 0.0, "customEnd": 0.25}}));
+    d.frames(2);
+    let idle =
+        |d: &mut Driver| d.wait_until("the export", |d| d.app().session.jobs.iter().all(|j| j.progress.finished.load(std::sync::atomic::Ordering::Relaxed)));
+
+    d.click("export.button");
+    assert_eq!(d.app().overwrite_prompt_path(), Some(file.as_str()));
+    d.snapshot("export-replace");
+    d.click("overwrite.cancel");
+    assert!(d.app().session.jobs.is_empty() && kept(&file), "Cancel exports nothing");
+
+    d.click("export.button");
+    d.click("overwrite.keepBoth");
+    idle(&mut d);
+    assert!(kept(&file) && Path::new(&d.path("Main Edit 2.wav")).exists(), "{}", d.app().ui.status);
+
+    // two queued exports of one name: the first holds it before it is written
+    d.ok("ui.set", json!({"export": {"fileName": "queued"}}));
+    d.frames(2);
+    d.click("export.sendToQueue");
+    assert!(d.app().overwrite_prompt_path().is_none());
+    d.click("export.sendToQueue");
+    d.click("overwrite.keepBoth");
+    let paths: Vec<String> = d.app().session.export_queue.items.iter().map(|i| i.settings.path.clone()).collect();
+    assert_eq!(paths, [d.path("queued.wav"), d.path("queued 2.wav")]);
+
+    // Quick Export asks too, and Replace writes over the file
+    d.exec("markers.markIn", json!({"seconds": 0.0}));
+    d.exec("markers.markOut", json!({"seconds": 0.2}));
+    d.click("header.quickExport");
+    d.ok("ui.set", json!({"export": {"quickPreset": "Waveform Audio 48 kHz 16-bit", "quickPath": file}}));
+    d.frames(2);
+    d.click("quickExport.go");
+    assert!(kept(&file));
+    d.click("overwrite.replace");
+    idle(&mut d);
+    assert!(!kept(&file), "{}", d.app().ui.status);
+}
+
 #[test]
 fn quick_export_file_name_can_be_typed_and_the_folder_link_opens_the_save_dialog() {
     use std::sync::{Arc, Mutex};

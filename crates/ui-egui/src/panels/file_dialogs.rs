@@ -3,7 +3,7 @@
 //! `panels::settings`.
 //!
 //! Automation ids: `recovery.item.<n>`, `recovery.recover`, `recovery.discard`, `recovery.later`;
-//! `revert.yes`, `revert.no`; `overwrite.replace`, `overwrite.cancel`.
+//! `revert.yes`, `revert.no`; `overwrite.keepBoth`, `overwrite.replace`, `overwrite.cancel`.
 
 use egui::{Color32, CornerRadius, Frame, Margin, RichText, Stroke, Ui, vec2};
 use serde_json::json;
@@ -140,7 +140,7 @@ pub fn show_revert(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
 /// that names an existing file once its extension was added (drawn after every other dialog, so
 /// it stays on top). Escape cancels.
 pub fn show_overwrite(app: &mut FilmcraftApp, ctx: &egui::Context) {
-    let Some(path) = app.overwrite_prompt_path().map(std::path::PathBuf::from) else { return };
+    let Some((path, keep)) = app.overwrite_prompt.as_ref().map(|p| (std::path::PathBuf::from(&p.path), p.keep.clone())) else { return };
     let t = app.tokens;
     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let folder = path.parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -155,21 +155,27 @@ pub fn show_overwrite(app: &mut FilmcraftApp, ctx: &egui::Context) {
             ui.label(RichText::new(tlf!("“{file}” already exists in “{folder}”. Do you want to replace it?", file, folder)).size(13.5).color(t.text));
             ui.add_space(18.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if button(app, ui, "overwrite.replace", tl!("Replace"), true) {
-                    answer = Some(true);
+                // the answer that loses nothing leads
+                if let Some(keep) = &keep
+                    && button(app, ui, "overwrite.keepBoth", tl!("Keep Both"), true)
+                {
+                    answer = Some(Some(keep.clone()));
+                }
+                if button(app, ui, "overwrite.replace", tl!("Replace"), keep.is_none()) {
+                    answer = Some(Some(path.to_string_lossy().into_owned()));
                 }
                 if button(app, ui, "overwrite.cancel", tl!("Cancel"), false) {
-                    answer = Some(false);
+                    answer = Some(None);
                 }
             });
         });
     });
     // (the modal's own close also fires on Escape: not while a drag is being cancelled, #580)
     if answer.is_none() && (r.should_close() || crate::framework::escape_pressed(ctx)) && !ctx.input(|i| i.pointer.any_down()) {
-        answer = Some(false);
+        answer = Some(None);
     }
-    if let Some(replace) = answer {
-        app.answer_overwrite(replace);
+    if let Some(path) = answer {
+        app.answer_overwrite(path);
     }
 }
 

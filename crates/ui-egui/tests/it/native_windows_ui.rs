@@ -254,6 +254,36 @@ fn files_dropped_on_the_native_timeline_reach_the_track_once() {
     }
 }
 
+/// macOS sends no pointer movement while files are dragged in from Finder: the main window learns
+/// where they are from the desktop pointer, shows where they would land, and places them there.
+#[test]
+fn files_dragged_from_finder_land_on_the_main_windows_timeline() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("from finder.png");
+    image::RgbaImage::from_pixel(64, 36, image::Rgba([40, 140, 220, 255])).save(&path).unwrap();
+    for (element, expected) in [("timeline.track.V1.target", 1), ("panel.Project", 0)] {
+        let mut d = Driver::new(5);
+        let mut at = rect(&d.element(element)).center();
+        if expected == 1 {
+            at.x = rect(&d.element("panel.Timeline")).min.x + d.app().ui.timeline.header_w + 60.0;
+        }
+        d.harness.input_mut().events.push(egui::Event::PointerGone);
+        d.frames(1);
+        // the main window's content starts at the desktop origin
+        d.system.set_pointer(Some([at.x, at.y]));
+        d.harness.input_mut().hovered_files = vec![egui::HoveredFile { path: Some(path.clone()), mime: String::new() }];
+        d.frames(2);
+        assert_eq!(d.elements("timeline.fileDropPreview").len(), expected, "{element}: the preview while dragging");
+        d.harness.input_mut().hovered_files.clear();
+        d.harness.input_mut().dropped_files = vec![std::sync::Arc::new(OsDrop(path.clone())) as _];
+        d.frames(1);
+        d.harness.input_mut().dropped_files.clear();
+        d.frames(4);
+        let clips: usize = d.app().session.active_sequence().unwrap().video_tracks.iter().map(|track| track.items.len()).sum();
+        assert_eq!(clips, expected, "{element}: {}", d.app().ui.status);
+    }
+}
+
 /// A dropped project is handled through the normal root confirmation path, not
 /// substituted while the native dock body is drawing the old project. Cancel
 /// leaves that project dirty, and later passes must not replay the drop.

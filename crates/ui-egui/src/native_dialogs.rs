@@ -67,9 +67,11 @@ pub(crate) struct PendingDialog {
 }
 
 /// A save dialog's answer that names an existing file once its extension was added: the
-/// continuation waits for Replace (it then gets `path`) or Cancel (it gets nothing).
+/// continuation waits for Replace (it then gets `path`) or Cancel (it gets nothing). An export also
+/// offers Keep Both, which gives it `keep`, a free name beside `path`.
 pub(crate) struct PendingOverwrite {
     pub(crate) path: String,
+    pub(crate) keep: Option<String>,
     then: Continuation,
 }
 
@@ -215,14 +217,39 @@ impl FilmcraftApp {
         self.overwrite_prompt.as_ref().map(|p| p.path.as_str())
     }
 
-    /// Answer the replace prompt: Replace runs the continuation with the file, Cancel with
-    /// nothing (as a cancelled dialog). An error goes to the status line.
-    pub(crate) fn answer_overwrite(&mut self, replace: bool) {
+    /// Answer the replace prompt with the file to write: Replace and Keep Both run the continuation
+    /// with one, Cancel with nothing (as a cancelled dialog). An error goes to the status line.
+    pub(crate) fn answer_overwrite(&mut self, path: Option<String>) {
         let Some(p) = self.overwrite_prompt.take() else { return };
-        let paths = if replace { vec![p.path] } else { Vec::new() };
-        if let Err(e) = (p.then)(self, paths) {
+        if let Err(e) = (p.then)(self, path.into_iter().collect()) {
             self.ui.status = e;
         }
+    }
+
+    /// Run `export` with `path`, asking Keep Both / Replace / Cancel first when a file, or an export
+    /// waiting in the queue, has that name already.
+    pub(crate) fn export_to(&mut self, path: String, export: impl FnOnce(&mut FilmcraftApp, String) + 'static) {
+        if !self.export_name_taken(&path) {
+            return export(self, path);
+        }
+        if self.dialog_busy() {
+            self.ui.status = tl!("A file dialog is already open").into();
+            return;
+        }
+        let keep = (2..10_000).map(|n| numbered(&path, n)).find(|p| !self.export_name_taken(p));
+        let then: Continuation = Box::new(move |app, paths| {
+            if let Some(path) = paths.into_iter().next() {
+                export(app, path);
+            }
+            Ok(Value::Null)
+        });
+        self.overwrite_prompt = Some(PendingOverwrite { path, keep, then });
+    }
+
+    fn export_name_taken(&self, path: &str) -> bool {
+        use filmcraft_engine::export_tools::QueueStatus;
+        let waiting = |i: &filmcraft_engine::export_tools::QueueItem| matches!(i.status, QueueStatus::Ready | QueueStatus::Encoding) && i.settings.path == path;
+        std::path::Path::new(path).exists() || has_numbered_frames(path) || self.session.export_queue.items.iter().any(waiting)
     }
 
     /// Run the open dialog's continuation once it has answered (called first thing every frame).
@@ -258,6 +285,28 @@ pub(crate) const EXPORT_SAVE_DIALOGS: [(&str, &str, &str); 7] = [
     ("file.exportSelectionProject", "Gradespace Video Project", "fcproj"),
 ];
 
+/// `/films/Main Edit.mp4` → `/films/Main Edit 2.mp4`.
+fn numbered(path: &str, n: usize) -> String {
+    let p = std::path::Path::new(path);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    p.with_file_name(format!("{stem} {n}{ext}")).to_string_lossy().into_owned()
+}
+
+/// Whether an image sequence exported as `path` is there: `shot.png` is written as `shot000.png`, ….
+fn has_numbered_frames(path: &str) -> bool {
+    let p = std::path::Path::new(path);
+    let (Some(dir), Some(stem), Some(ext)) = (p.parent(), p.file_stem().and_then(|s| s.to_str()), p.extension().and_then(|e| e.to_str())) else { return false };
+    if !["png", "jpg", "jpeg", "tif", "tiff", "bmp", "dpx", "exr", "tga"].iter().any(|e| ext.eq_ignore_ascii_case(e)) {
+        return false;
+    }
+    let frame = |name: &str| {
+        let digits = name.strip_prefix(stem).and_then(|n| n.strip_suffix(ext)).and_then(|n| n.strip_suffix('.'));
+        digits.is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+    };
+    std::fs::read_dir(dir).is_ok_and(|files| files.flatten().any(|f| f.file_name().to_str().is_some_and(frame)))
+}
+
 /// `then` for `dialog`: a save dialog's answer gets its extension ([`with_save_extension`]), and
 /// when that names an existing file other than the one chosen, the replace prompt holds `then`.
 fn with_extension_check(dialog: &FileDialog, then: Continuation) -> Continuation {
@@ -266,7 +315,7 @@ fn with_extension_check(dialog: &FileDialog, then: Continuation) -> Continuation
         let Some(chosen) = paths.into_iter().next() else { return then(app, Vec::new()) };
         let path = with_save_extension(&chosen, &exts);
         if path != chosen && std::path::Path::new(&path).exists() {
-            app.overwrite_prompt = Some(PendingOverwrite { path, then });
+            app.overwrite_prompt = Some(PendingOverwrite { path, keep: None, then });
             return Ok(json!({"dialog": "replace"}));
         }
         then(app, vec![path])

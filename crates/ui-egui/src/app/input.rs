@@ -142,8 +142,8 @@ impl FilmcraftApp {
     }
 
     /// Where files dragged in from the OS are over `viewport`. The OS reports no cursor motion during such a drag
-    /// (winit, Windows), so ask it through the host hook, else use `last` (a native window's last
-    /// pointer position), else the last pointer position egui saw in the main window.
+    /// (winit, Windows and macOS), so ask it through the host hook, else use `last` (a native window's last
+    /// pointer position), else the desktop pointer, else the last pointer position egui saw in the main window.
     fn drop_pointer(&self, ctx: &egui::Context, viewport: egui::ViewportId, last: Option<egui::Pos2>) -> Option<egui::Pos2> {
         let os_pointer = self
             .hooks
@@ -152,7 +152,9 @@ impl FilmcraftApp {
             .and_then(|f| f())
             .and_then(|px| ctx.input_for(viewport, |i| i.viewport().inner_rect.map(|r| screen_px_to_ui(px, i.pixels_per_point, r.min))));
         let fallback = || if viewport == egui::ViewportId::ROOT { ctx.input(|i| i.pointer.hover_pos().or(i.pointer.latest_pos())) } else { None };
-        os_pointer.or(last).or_else(fallback)
+        // macOS reports no pointer while files are dragged in from Finder: the desktop pointer says where they are.
+        let desktop = || craft_ui::runtime::windows::WindowHost::of(ctx).pointer_in(viewport);
+        os_pointer.or(last).or_else(desktop).or_else(fallback)
     }
 
     /// Remember the undo history as a mouse press begins, before any panel acts on it (a color
