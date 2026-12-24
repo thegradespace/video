@@ -112,6 +112,12 @@ fn preset_folder_row(
     open
 }
 
+/// A preset's name without the folders it already sits under.
+fn leaf_name(name: &str) -> &str {
+    let shown = crate::i18n::t(name);
+    shown.rsplit(" ▸ ").next().unwrap_or(shown)
+}
+
 fn preset_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: &EffectPreset, depth: usize, action: &mut Option<(String, String)>) {
     let t = app.tokens;
     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::click_and_drag());
@@ -121,7 +127,7 @@ fn preset_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: &EffectPreset, depth
     // inside the Presets folder (or sub-folder): icon and label one level deeper than it (#2329)
     let x = r.min.x + crate::panels::effects::tree_x(depth + 1) + 18.0;
     icons::paint(ui.painter(), Rect::from_center_size(pos2(x, r.center().y), vec2(13.0, 13.0)), Icon::Preset, if p.builtin { t.text_dim } else { t.accent });
-    ui.painter().text(pos2(x + 12.0, r.center().y), Align2::LEFT_CENTER, crate::i18n::t(&p.name), Tokens::ui(12.0), t.text);
+    ui.painter().text(pos2(x + 12.0, r.center().y), Align2::LEFT_CENTER, leaf_name(&p.name), Tokens::ui(12.0), t.text);
     app.auto.add(&format!("effects.preset.{}", p.name), r, &p.name);
     let tip = crate::i18n::t(if p.description.is_empty() { &p.name } else { &p.description }).to_string();
     let resp = resp.on_hover_text(tip);
@@ -136,6 +142,14 @@ fn preset_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: &EffectPreset, depth
         if ui.button(tl!("Apply to Selected Clips")).clicked() {
             *action = Some(("presets.apply".to_string(), p.name.clone()));
             ui.close();
+        }
+        if p.builtin && filmcraft_engine::presets_cinematic::folder_of(&p.name).is_some_and(|f| f != filmcraft_engine::presets_cinematic::CAMERA) {
+            let whole = ui.button(tl!("Apply to Whole Film"));
+            app.auto.add("effects.preset.wholeFilm", whole.rect, "Apply to Whole Film");
+            if whole.clicked() {
+                *action = Some(("presets.applyToSequence".to_string(), p.name.clone()));
+                ui.close();
+            }
         }
         if let Some(path) = &source {
             ui.separator();
@@ -210,7 +224,7 @@ pub fn folder_rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) -> O
 /// Run a Presets-bin action.
 pub fn run(app: &mut FilmcraftApp, ctx: &egui::Context, cmd: &str, name: &str) {
     match cmd {
-        "presets.apply" => {
+        "presets.apply" | "presets.applyToSequence" => {
             if let Err(e) = app.session.execute(cmd, json!({"preset": name})) {
                 app.ui.status = e.to_string();
             }

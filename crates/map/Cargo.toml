@@ -1,0 +1,25 @@
+[package]
+name = "filmcraft-map"
+description = "Gradespace Video: an animated flight over a map to an address, drawn from open map data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+filmcraft-export = { workspace = true }
+filmcraft-frame = { workspace = true }
+filmcraft-generate = { workspace = true }
+filmcraft-media = { workspace = true }
+filmcraft-project = { workspace = true }
+filmcraft-text = { workspace = true }
+filmcraft-time = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tiny-skia = "0.12"
+
+[dev-dependencies]
+tempfile = "3.27"

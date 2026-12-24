@@ -438,7 +438,8 @@ fn about(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     ui.horizontal(|ui| {
         for (i, (id, label)) in [("about", tl!("About")), ("contributors", tl!("Contributors")), ("models", tl!("Models"))].into_iter().enumerate() {
             let i = i as u8;
-            let r = ui.selectable_label(tab == i, label);
+            let ink = if tab == i { egui::Color32::WHITE } else { app.tokens.text };
+            let r = ui.selectable_label(tab == i, egui::RichText::new(label).color(ink));
             app.auto.add(&format!("about.tab.{id}"), r.rect, label);
             if r.clicked() {
                 tab = i;
@@ -510,6 +511,11 @@ fn about_tab(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     link(ui, "github", Icon::Code, tl!("Source code on GitHub"), links::GITHUB, false);
     link(ui, "reportIssue", Icon::Code, tl!("Report an issue"), links::ISSUES, false);
     ui.add_space(10.0);
+    ui.separator();
+    ui.add_space(6.0);
     ui.label(egui::RichText::new(crate::brand::COPYRIGHT).small().color(t.text_dim));
+    ui.add_space(6.0);
     ui.label(egui::RichText::new(tl!("MIT OR Apache-2.0. Fonts: Inter, Noto Serif and JetBrains Mono (SIL OFL 1.1).")).small().color(t.text_dim));
+    // Room under the last line, so it does not sit on the dialog's edge.
+    ui.add_space(10.0);
 }

@@ -1,0 +1,26 @@
+[package]
+name = "filmcraft-generate"
+description = "Gradespace Video: pictures into moving shots, video, music, sound effects and voice from fal, kie.ai and ElevenLabs with the user's own keys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = "0.22"
+
+# Nothing here reaches the network in a browser build.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The same client and TLS settings as Gradespace Write.
+ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "_ring", "platform-verifier", "gzip"] }
+# The macOS Keychain, Windows Credential Manager and the Secret Service behind one API.
+keyring = "4.2"
+keyring-core = "1"
+
+[dev-dependencies]
+tempfile = "3.27"

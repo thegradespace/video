@@ -57,6 +57,8 @@ pub mod tools;
 pub mod transform_handles;
 pub mod transition_controls;
 pub mod trim_monitor;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod generate;
 pub mod tts;
 pub mod voiceover;
 pub mod workspaces;
@@ -170,6 +172,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: PanelKind, rect: Rect)
         PanelKind::Script => script::show(app, ui, rect),
         PanelKind::EssentialSound => essential_sound::show(app, ui, rect),
         PanelKind::TextToSpeech => tts::show(app, ui, rect),
+        #[cfg(not(target_arch = "wasm32"))]
+        PanelKind::Generate => generate::show(app, ui, rect),
         PanelKind::ProjectNotes => notes::show(app, ui, rect),
         other => crate::dock::placeholder(ui, rect, &app.tokens, &tlf!("{panel} — coming in a later milestone", panel = crate::i18n::t(other.title()))),
     }

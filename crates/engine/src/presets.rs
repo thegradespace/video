@@ -572,7 +572,7 @@ pub fn parse_file(bytes: &[u8]) -> std::result::Result<Vec<EffectPreset>, String
 // ---------------------------------------------------------------- built-ins
 
 /// Helper to construct a keyframe at seconds offset.
-fn kf(t_secs: f64, v: ParamValue) -> Keyframe {
+pub(crate) fn kf(t_secs: f64, v: ParamValue) -> Keyframe {
     Keyframe::new(Tick((t_secs * TICKS_PER_SECOND as f64).round() as i64), v)
 }
 
@@ -591,7 +591,7 @@ pub(crate) fn effect_instance(id: &str) -> EffectInstance {
 }
 
 /// Construct an effect instance with initial parameter overrides.
-fn effect(id: &str, params: &[(&str, ParamValue)]) -> EffectInstance {
+pub(crate) fn effect(id: &str, params: &[(&str, ParamValue)]) -> EffectInstance {
     let mut e = effect_instance(id);
     for (k, v) in params {
         if let Some(p) = e.params.get_mut(*k) {
@@ -602,7 +602,7 @@ fn effect(id: &str, params: &[(&str, ParamValue)]) -> EffectInstance {
 }
 
 /// Apply animated keyframes to an effect parameter.
-fn animate(e: &mut EffectInstance, param: &str, keys: Vec<Keyframe>) {
+pub(crate) fn animate(e: &mut EffectInstance, param: &str, keys: Vec<Keyframe>) {
     if let Some(p) = e.params.get_mut(param) {
         p.value = keys[0].value.clone();
         p.keyframes = keys;
@@ -610,7 +610,7 @@ fn animate(e: &mut EffectInstance, param: &str, keys: Vec<Keyframe>) {
 }
 
 /// Helper to build a built-in effect preset definition.
-fn preset(name: &str, description: &str, keyframes: KeyframeMode, secs: f64, effects: Vec<EffectInstance>) -> EffectPreset {
+pub(crate) fn preset(name: &str, description: &str, keyframes: KeyframeMode, secs: f64, effects: Vec<EffectInstance>) -> EffectPreset {
     EffectPreset {
         name: name.into(),
         description: description.into(),
@@ -650,7 +650,7 @@ pub fn builtin_presets() -> Vec<EffectPreset> {
         effect("tint", &[("black", ParamValue::Color([0.08, 0.04, 0.02, 1.0])), ("white", ParamValue::Color([1.0, 0.93, 0.8, 1.0])), ("amount", f(35.0))]);
     let mut pip = effect("motion", &[("scale", f(35.0)), ("position", ParamValue::Vec2(Vec2::new(1530.0, 270.0)))]);
     pip.enabled = true;
-    vec![
+    let mut all = vec![
         preset("Blur In", "Gaussian Blur from 60 to 0 over the first second", KeyframeMode::AnchorToIn, 10.0, vec![blur_in]),
         preset("Blur Out", "Gaussian Blur from 0 to 60 over the last second", KeyframeMode::AnchorToOut, 10.0, vec![blur_out]),
         preset("Fade In", "Opacity 0 → 100 % over the first second", KeyframeMode::AnchorToIn, 10.0, vec![fade_in]),
@@ -660,7 +660,9 @@ pub fn builtin_presets() -> Vec<EffectPreset> {
         preset("Spotlight", "Brightens inside a feathered circular mask", KeyframeMode::Scale, 10.0, vec![spotlight]),
         preset("Warm Tint", "Warm highlights, brown shadows", KeyframeMode::Scale, 10.0, vec![warm]),
         preset("PiP 35% Upper Right", "Picture-in-picture: 35 % scale in the upper right", KeyframeMode::Scale, 10.0, vec![pip]),
-    ]
+    ];
+    all.extend(crate::presets_cinematic::builtins());
+    all
 }
 
 // ---------------------------------------------------------------- save / apply
@@ -848,6 +850,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             true,
         ),
         spec("presets.apply", "Apply Preset", r#"{"preset":str,"clips":[id]?}"#, has_seq, apply, true),
+        spec("presets.applyToSequence", "Apply Look to Whole Film", r#"{"preset":str}"#, has_seq, crate::presets_cinematic::apply_to_sequence, true),
         spec("presets.delete", "Delete Preset", r#"{"name":str}"#, always, delete, true),
         spec("presets.rename", "Rename Preset", r#"{"name":str,"to":str}"#, always, rename, true),
         spec("presets.export", "Export Presets", r#"{"path":str,"names":[str]?}"#, always, export, false),
@@ -963,6 +966,7 @@ fn apply(s: &mut Session, p: &Value) -> Result<Value> {
                     .filter(|e| e.def().is_some_and(|d| (d.kind == filmcraft_project::EffectKind::Audio) == is_audio_track))
                     .collect();
                 if !fx.is_empty() {
+                    crate::presets_cinematic::replaced_by(&preset, it, size);
                     put_effects(it, fx);
                     n += 1;
                 }

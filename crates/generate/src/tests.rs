@@ -1,0 +1,207 @@
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::{Control, Picture, Price, Provider, Request, Secret, Shape, Transport, pending, resume, run, voices};
+
+type Answer = Result<(u16, Vec<u8>), String>;
+
+/// Answers in order and remembers what was asked.
+#[derive(Default)]
+struct Script {
+    answers: RefCell<VecDeque<Answer>>,
+    asked: RefCell<Vec<(String, String, Option<String>, Value)>>,
+}
+
+impl Script {
+    fn new(answers: Vec<Answer>) -> Self {
+        Self { answers: RefCell::new(answers.into()), asked: RefCell::default() }
+    }
+    fn next(&self, how: &str, url: &str, header: Option<(&str, &str)>, body: &[u8]) -> Answer {
+        let header = header.map(|(n, v)| format!("{n}: {v}"));
+        self.asked.borrow_mut().push((how.into(), url.into(), header, serde_json::from_slice(body).unwrap_or(Value::Null)));
+        self.answers.borrow_mut().pop_front().unwrap_or_else(|| panic!("nothing scripted for {how} {url}"))
+    }
+}
+
+impl Transport for Script {
+    fn post(&self, url: &str, header: (&str, &str), body: &[u8], _: u64) -> Answer {
+        self.next("POST", url, Some(header), body)
+    }
+    fn get(&self, url: &str, header: Option<(&str, &str)>, _: u64) -> Answer {
+        self.next("GET", url, header, b"")
+    }
+    fn pause(&self) -> Duration {
+        Duration::ZERO
+    }
+}
+
+fn ok(v: Value) -> Answer {
+    Ok((200, v.to_string().into_bytes()))
+}
+
+fn shot(picture: bool) -> Request {
+    let picture = picture.then(|| Picture { mime: "image/jpeg", bytes: vec![1, 2, 3] });
+    Request::Video { prompt: "Slow push in, morning light".into(), picture, long: false, shape: Shape::Upright }
+}
+
+fn accepted() -> Answer {
+    let at = "https://queue.fal.run/fal-ai/kling-video/requests/abc-1";
+    ok(json!({"request_id": "abc-1", "status_url": format!("{at}/status"), "response_url": at}))
+}
+
+fn key() -> Secret {
+    Secret::new(" top-secret \n")
+}
+
+#[test]
+fn a_photo_becomes_a_shot() {
+    let dir = tempfile::tempdir().unwrap();
+    let net = Script::new(vec![
+        accepted(),
+        ok(json!({"status": "IN_QUEUE"})),
+        Err("reset".into()),
+        ok(json!({"status": "IN_PROGRESS"})),
+        ok(json!({"status": "COMPLETED"})),
+        ok(json!({"video": {"url": "https://v3.fal.media/files/x.mp4"}})),
+        Ok((200, b"film".to_vec())),
+    ]);
+    let files = run(&net, &shot(true), &key(), dir.path(), &Control::default()).unwrap();
+    assert_eq!(files, [dir.path().join("Shot Slow push in morning light.mp4")]);
+    assert_eq!(std::fs::read(&files[0]).unwrap(), b"film");
+    assert!(pending(dir.path()).is_empty());
+    let asked = net.asked.borrow();
+    assert_eq!(asked.iter().filter(|a| a.0 == "POST").count(), 1);
+    assert_eq!(asked[0].1, "https://queue.fal.run/fal-ai/kling-video/v2.5-turbo/pro/image-to-video");
+    assert_eq!(asked[0].2.as_deref(), Some("Authorization: Key top-secret"));
+    assert_eq!(asked[0].3, json!({"prompt": "Slow push in, morning light", "duration": "5", "image_url": "data:image/jpeg;base64,AQID"}));
+    assert_eq!(asked.last().unwrap().2, None, "the download carries no key");
+}
+
+#[test]
+fn words_alone_take_the_shape_of_the_film() {
+    let dir = tempfile::tempdir().unwrap();
+    let net = Script::new(vec![Ok((402, b"{}".to_vec()))]);
+    let e = run(&net, &shot(false), &key(), dir.path(), &Control::default()).unwrap_err();
+    assert!(e.contains("no credit"), "{e}");
+    let asked = net.asked.borrow();
+    assert!(asked[0].1.ends_with("text-to-video"));
+    assert_eq!(asked[0].3["aspect_ratio"], "9:16");
+}
+
+#[test]
+fn a_broken_send_is_never_repeated() {
+    let dir = tempfile::tempdir().unwrap();
+    let net = Script::new(vec![Err("timed out".into())]);
+    let e = run(&net, &shot(false), &key(), dir.path(), &Control::default()).unwrap_err();
+    assert!(e.contains("not sent again"), "{e}");
+    assert_eq!(net.asked.borrow().len(), 1);
+}
+
+#[test]
+fn a_paid_job_outlives_a_stop_and_a_failed_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let stop = Control::default();
+    stop.stop();
+    let e = run(&Script::new(vec![accepted()]), &shot(false), &key(), dir.path(), &stop).unwrap_err();
+    assert!(e.contains("without paying again"), "{e}");
+    let waiting = pending(dir.path());
+    assert_eq!((waiting.len(), waiting[0].id.as_str()), (1, "abc-1"));
+    for entry in std::fs::read_dir(dir.path().join(".waiting")).unwrap() {
+        assert!(!std::fs::read_to_string(entry.unwrap().path()).unwrap().contains("top-secret"));
+    }
+    let done = || vec![ok(json!({"status": "COMPLETED"})), ok(json!({"video": {"url": "https://v3.fal.media/x.mp4"}}))];
+    let mut answers = done();
+    answers.push(Ok((503, vec![])));
+    assert!(resume(&Script::new(answers), &waiting[0], &key(), dir.path(), &Control::default()).is_err());
+    assert_eq!(pending(dir.path()).len(), 1);
+    let mut answers = done();
+    answers.push(Ok((200, b"film".to_vec())));
+    assert_eq!(resume(&Script::new(answers), &waiting[0], &key(), dir.path(), &Control::default()).unwrap().len(), 1);
+    assert!(pending(dir.path()).is_empty());
+}
+
+#[test]
+fn the_key_only_goes_to_its_own_service() {
+    let dir = tempfile::tempdir().unwrap();
+    for bad in ["https://queue.fal.run.evil.example/x", "http://queue.fal.run/x", "https://evil.example/x"] {
+        let net = Script::new(vec![ok(json!({"request_id": "a", "status_url": bad, "response_url": bad}))]);
+        assert!(run(&net, &shot(false), &key(), dir.path(), &Control::default()).unwrap_err().contains("unexpected address"));
+        assert_eq!(net.asked.borrow().len(), 1);
+    }
+    let folder = dir.path().join(".waiting");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("x.json"),
+        json!({"provider": "Fal", "id": "a", "name": "n", "status": "https://evil.example", "result": "https://evil.example"}).to_string(),
+    )
+    .unwrap();
+    assert!(pending(dir.path()).is_empty(), "a changed ticket is not followed");
+    assert!(!format!("{:?}", key()).contains("top-secret"));
+}
+
+#[test]
+fn music_comes_in_takes() {
+    let dir = tempfile::tempdir().unwrap();
+    let request = Request::Music { style: "Warm piano and strings".into(), title: "Our Year".into(), seconds: 150 };
+    let net = Script::new(vec![
+        ok(json!({"code": 200, "data": {"taskId": "t_1"}})),
+        ok(json!({"code": 200, "data": {"state": "generating"}})),
+        ok(
+            json!({"code": 200, "data": {"state": "success", "response": {"data": [{"audio_url": "https://a.example/1.mp3"}, {"audio_url": "https://a.example/2.mp3"}]}}}),
+        ),
+        Ok((200, b"one".to_vec())),
+        Ok((200, b"two".to_vec())),
+    ]);
+    let files = run(&net, &request, &key(), dir.path(), &Control::default()).unwrap();
+    assert_eq!(files, [dir.path().join("Music Our Year take 1.mp3"), dir.path().join("Music Our Year take 2.mp3")]);
+    let asked = net.asked.borrow();
+    let input = &asked[0].3["input"];
+    assert_eq!((&input["instrumental"], &input["duration"], &input["style"]), (&json!(true), &json!(150), &json!("Warm piano and strings")));
+    assert_eq!(asked[1].1, "https://api.kie.ai/api/v1/jobs/recordInfo?taskId=t_1");
+    // kie.ai says 200 and means 402
+    let net = Script::new(vec![ok(json!({"code": 402, "msg": "Insufficient credits"}))]);
+    let e = run(&net, &request, &key(), dir.path(), &Control::default()).unwrap_err();
+    assert!(e.contains("no credit left") && e.contains("Insufficient credits"), "{e}");
+    // a job that failed is not kept waiting
+    let net =
+        Script::new(vec![ok(json!({"code": 200, "data": {"taskId": "t2"}})), ok(json!({"code": 200, "data": {"state": "fail", "failMsg": "blocked words"}}))]);
+    assert!(run(&net, &request, &key(), dir.path(), &Control::default()).unwrap_err().contains("blocked words"));
+    assert!(pending(dir.path()).is_empty());
+}
+
+#[test]
+fn voice_and_sound_arrive_at_once_and_never_overwrite() {
+    let dir = tempfile::tempdir().unwrap();
+    let request = Request::Voice { text: "Welcome home.".into(), voice: "abc123".into() };
+    for expected in ["Voice Welcome home.mp3", "Voice Welcome home 2.mp3"] {
+        let net = Script::new(vec![Ok((200, vec![7; 200]))]);
+        assert_eq!(run(&net, &request, &key(), dir.path(), &Control::default()).unwrap(), [dir.path().join(expected)]);
+        assert_eq!(net.asked.borrow()[0].2.as_deref(), Some("xi-api-key: top-secret"));
+    }
+    let net = Script::new(vec![Ok((401, json!({"detail": {"message": "Invalid API key"}}).to_string().into_bytes()))]);
+    let e = run(&net, &Request::Sound { text: "Rain".into(), seconds: Some(4.0) }, &key(), dir.path(), &Control::default()).unwrap_err();
+    assert!(e.contains("did not accept the key") && e.contains("Invalid API key"), "{e}");
+    let net = Script::new(vec![ok(json!({"voices": [{"voice_id": "2", "name": "Zed"}, {"voice_id": "1", "name": "amy"}]}))]);
+    assert_eq!(voices(&net, &key()).unwrap().iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["amy", "Zed"]);
+}
+
+#[test]
+fn unusable_requests_are_stopped_before_sending() {
+    let dir = tempfile::tempdir().unwrap();
+    let none = Script::default();
+    for request in [
+        Request::Video { prompt: "  ".into(), picture: None, long: false, shape: Shape::Wide },
+        Request::Music { style: "Piano".into(), title: String::new(), seconds: 5 },
+        Request::Sound { text: "Rain".into(), seconds: Some(31.0) },
+        Request::Voice { text: "Hello".into(), voice: "../v1/user".into() },
+        Request::Voice { text: "a".repeat(5001), voice: "abc".into() },
+    ] {
+        assert!(run(&none, &request, &key(), dir.path(), &Control::default()).is_err(), "{request:?}");
+    }
+    assert_eq!(shot(true).price(), Price::About(0.35));
+    assert_eq!(shot(true).provider(), Provider::Fal);
+    assert_eq!((Shape::of(1920, 1080), Shape::of(1080, 1920), Shape::of(1000, 1000)), (Shape::Wide, Shape::Upright, Shape::Square));
+}
