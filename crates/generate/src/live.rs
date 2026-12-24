@@ -37,9 +37,12 @@ fn read(response: ureq::http::Response<ureq::Body>, most: u64) -> Result<(u16, V
 }
 
 impl Transport for Https {
-    fn post(&self, url: &str, header: (&str, &str), body: &[u8], most: u64) -> Result<(u16, Vec<u8>), String> {
-        let sent = self.0.post(url).header(header.0, header.1).header("Content-Type", "application/json").send(body);
-        read(sent.map_err(|e| e.to_string())?, most)
+    fn post(&self, url: &str, headers: &[(&str, &str)], body: &[u8], most: u64) -> Result<(u16, Vec<u8>), String> {
+        let mut request = self.0.post(url).header("Content-Type", "application/json");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        read(request.send(body).map_err(|e| e.to_string())?, most)
     }
 
     fn get(&self, url: &str, header: Option<(&str, &str)>, most: u64) -> Result<(u16, Vec<u8>), String> {

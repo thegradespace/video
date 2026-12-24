@@ -1456,6 +1456,24 @@ pub(super) fn interact(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq: &Sequence
                         });
                         continue;
                     }
+                    if cmd == "generate.clip" {
+                        use crate::panels::generate::{Job, open_for_clip};
+                        let one = filmcraft_engine::clip_generate::selected(&app.session).is_some();
+                        ui.add_enabled_ui(one, |ui| {
+                            let menu = ui.menu_button(tl!("Generate"), |ui| {
+                                for job in Job::ALL {
+                                    let r = ui.button(format!("{}…", job.label()));
+                                    app.auto.add(&format!("timeline.clipMenu.generate.{}", job.id()), r.rect, job.label());
+                                    if r.clicked() {
+                                        open_for_clip(app, job);
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            app.auto.add_response("timeline.clipMenu.generate", &menu.response, tl!("Generate"));
+                        });
+                        continue;
+                    }
                     if cmd == "clip.multicam" {
                         multicam_menu(app, ui, &picked);
                         continue;

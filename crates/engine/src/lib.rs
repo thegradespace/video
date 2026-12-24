@@ -40,6 +40,7 @@ mod palette;
 pub mod panels;
 pub mod paste_media;
 pub mod perf;
+pub mod clip_generate;
 pub mod frame_still;
 pub mod presets;
 pub mod presets_cinematic;

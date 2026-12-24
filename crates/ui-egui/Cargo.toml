@@ -73,5 +73,7 @@ toml = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 filmcraft-generate = { workspace = true }
+# a private folder for the film of a clip while it is sent
+tempfile = "3"
 filmcraft-map = { workspace = true }
 craft-update = { workspace = true }

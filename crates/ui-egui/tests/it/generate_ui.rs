@@ -58,6 +58,78 @@ fn nothing_is_sent_before_the_cost_was_shown() {
 }
 
 #[test]
+fn the_clip_tab_works_on_the_selected_clip() {
+    use filmcraft_generate::{Price, Request};
+    use filmcraft_ui_egui::panels::generate::{Job, Kind};
+    let mut d = Driver::demo();
+    d.app().show_panel(filmcraft_ui_egui::dock::PanelKind::Generate);
+    d.ok("engine.execute", json!({"command": "timeline.select", "params": {"clips": []}}));
+    d.frames(3);
+    d.click("generate.tab.clip");
+    d.frames(3);
+    d.click("generate.make");
+    d.frames(3);
+    assert!(d.app().ui.generate.asked.is_none(), "no clip, no request");
+    let (clip, seconds) = {
+        let q = d.app().session.active_sequence().unwrap();
+        let it = q.video_tracks[0].items.iter().find(|i| (3.0..=10.0).contains(&i.duration.seconds())).expect("a clip of 3 to 10 seconds");
+        (it.id, it.duration.seconds())
+    };
+    d.ok("engine.execute", json!({"command": "timeline.select", "params": {"clips": [clip.0]}}));
+    d.frames(3);
+    for job in Job::ALL {
+        d.click(&format!("generate.job.{}", job.id()));
+        d.frames(3);
+        let place = job as usize;
+        if matches!(job, Job::Extend | Job::Change) {
+            d.app().ui.generate.clip[place].clear();
+            d.click("generate.make");
+            d.frames(3);
+            assert!(d.app().ui.generate.asked.is_none(), "{job:?} needs words");
+            d.app().ui.generate.clip[place] = "Gently falling snow".into();
+        }
+        for theme in ["dark", "light"] {
+            d.ok("engine.execute", json!({"command": format!("view.theme.{theme}"), "params": {}}));
+            d.frames(2);
+            d.picture(&format!("clip-{}-{theme}", job.id()));
+        }
+        d.click("generate.make");
+        d.frames(3);
+        assert_eq!(d.app().ui.generate.message, None);
+        let request = d.app().ui.generate.asked.as_ref().expect("asked").request().clone();
+        let cost = match (job, &request) {
+            (Job::Extend, Request::Video { picture: Some(p), .. }) => {
+                assert_eq!(p.bytes[..2], [0xff, 0xd8]);
+                0.35
+            }
+            (Job::Effect, Request::Overlay { .. }) => 0.35,
+            (Job::Sound, Request::ClipSound { .. }) => 0.02 * seconds,
+            (Job::Change, Request::ClipChange { .. }) => 0.282 * seconds,
+            other => panic!("{other:?}"),
+        };
+        assert!(matches!(request.price(), Price::About(x) if (x - cost).abs() < 1e-6), "{job:?}: {:?}", request.price());
+        d.picture(&format!("clip-{}-asked", job.id()));
+        d.click("generate.back");
+        d.frames(3);
+    }
+    // a clip that was trimmed after the price was shown is not sent
+    d.click("generate.make");
+    d.frames(3);
+    d.app()
+        .session
+        .edit_sequence("Trim", |q, _, _| {
+            q.find_item_mut(clip).unwrap().1.duration.0 /= 2;
+            Ok(())
+        })
+        .unwrap();
+    d.click("generate.send");
+    d.frames(3);
+    assert!(d.app().ui.generate.running.is_none());
+    assert!(d.app().ui.generate.message.clone().is_some_and(|(good, text)| !good && text.contains("Nothing was sent")));
+    assert_eq!(d.app().ui.generate.kind, Kind::Clip);
+}
+
+#[test]
 fn a_flight_needs_a_place_and_no_key() {
     let mut d = Driver::demo();
     d.app().show_panel(filmcraft_ui_egui::dock::PanelKind::Generate);
@@ -110,4 +182,22 @@ fn looks_are_listed_by_folder() {
     d.ok("engine.execute", json!({"command": "presets.applyToSequence", "params": {"preset": "Film bars ▸ Wide"}}));
     d.frames(2);
     d.picture("bars");
+}
+
+#[test]
+fn the_clip_menu_opens_the_panel_on_a_job() {
+    use filmcraft_ui_egui::panels::generate::{Job, Kind};
+    let mut d = Driver::demo();
+    let clip = d.app().session.active_sequence().unwrap().video_tracks[0].items[1].id;
+    d.ok("ui.click", json!({"id": format!("timeline.clip.{}", clip.0), "button": "right"}));
+    d.frames(3);
+    d.click("timeline.clipMenu.generate");
+    d.frames(3);
+    d.click("timeline.clipMenu.generate.change");
+    d.frames(3);
+    let ui = &d.app().ui.generate;
+    assert_eq!((ui.kind, ui.job), (Kind::Clip, Job::Change));
+    assert!(ui.asked.is_none() && ui.running.is_none());
+    assert_eq!(filmcraft_engine::clip_generate::selected(&d.app().session).map(|i| i.id), Some(clip));
+    assert!(d.has("generate.make"), "the panel came forward");
 }

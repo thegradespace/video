@@ -107,7 +107,7 @@ struct Net {
     refuse: bool,
 }
 impl Transport for Net {
-    fn post(&self, _: &str, _: (&str, &str), _: &[u8], _: u64) -> Result<(u16, Vec<u8>), String> {
+    fn post(&self, _: &str, _: &[(&str, &str)], _: &[u8], _: u64) -> Result<(u16, Vec<u8>), String> {
         panic!("the map never sends anything")
     }
     fn get(&self, url: &str, header: Option<(&str, &str)>, _: u64) -> Result<(u16, Vec<u8>), String> {

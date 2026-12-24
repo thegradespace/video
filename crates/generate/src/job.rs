@@ -9,11 +9,13 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{Provider, Request, Secret, Voice};
+use crate::{Clip, KEPT_DAYS, Provider, Request, Secret, Voice};
 
 const FAL: &str = "https://queue.fal.run/";
 const FAL_IMAGE: &str = "fal-ai/kling-video/v2.5-turbo/pro/image-to-video";
 const FAL_TEXT: &str = "fal-ai/kling-video/v2.5-turbo/pro/text-to-video";
+const FAL_SOUND: &str = "mirelo-ai/sfx2.1/video-to-audio";
+const FAL_CHANGE: &str = "kling/v4/video-to-video/edit";
 const KIE: &str = "https://api.kie.ai/api/v1/jobs/";
 const ELEVEN: &str = "https://api.elevenlabs.io/";
 
@@ -26,7 +28,7 @@ const LOST: u32 = 12;
 
 /// The connection to the services; tests put their own in its place.
 pub trait Transport {
-    fn post(&self, url: &str, header: (&str, &str), body: &[u8], most: u64) -> Result<(u16, Vec<u8>), String>;
+    fn post(&self, url: &str, headers: &[(&str, &str)], body: &[u8], most: u64) -> Result<(u16, Vec<u8>), String>;
     fn get(&self, url: &str, header: Option<(&str, &str)>, most: u64) -> Result<(u16, Vec<u8>), String>;
     /// Time between two looks at a waiting job.
     fn pause(&self) -> Duration {
@@ -165,11 +167,29 @@ fn unsure(provider: Provider, error: &str) -> String {
 }
 
 fn fal_body(request: &Request) -> Option<(&'static str, Value)> {
-    let Request::Video { prompt, picture, long, shape } = request else { return None };
-    let mut body = json!({"prompt": prompt.trim(), "duration": if *long { "10" } else { "5" }});
+    let data = |mime: &str, bytes: &[u8]| json!(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)));
+    let film = |clip: &Clip| (!clip.bytes.is_empty()).then(|| data("video/mp4", &clip.bytes));
+    let (prompt, picture, long, shape) = match request {
+        Request::Video { prompt, picture, long, shape } => (prompt.trim().to_owned(), picture.as_ref(), long, shape),
+        Request::Overlay { overlay, words, long, shape } => (overlay.prompt(words), None, long, shape),
+        Request::ClipSound { clip, words } => {
+            // one take, effects only: the clip's own sound stays on its own track
+            let mut body = json!({"video_url": film(clip)?, "preserve_speech": false, "duration": clip.seconds, "num_samples": 1});
+            if !words.trim().is_empty() {
+                body["text_prompt"] = json!(words.trim());
+            }
+            return Some((FAL_SOUND, body));
+        }
+        Request::ClipChange { clip, words, sharpness } => {
+            let prompt = format!("Edit @Video1: {}. Keep everything else, the camera movement and the timing as they are.", words.trim().trim_end_matches('.'));
+            return Some((FAL_CHANGE, json!({"prompt": prompt, "video_url": film(clip)?, "resolution": sharpness.id(), "keep_audio": true})));
+        }
+        _ => return None,
+    };
+    let mut body = json!({"prompt": prompt, "duration": if *long { "10" } else { "5" }});
     Some(match picture {
         Some(p) => {
-            body["image_url"] = json!(format!("data:{};base64,{}", p.mime, base64::engine::general_purpose::STANDARD.encode(&p.bytes)));
+            body["image_url"] = data(p.mime, &p.bytes);
             (FAL_IMAGE, body)
         }
         None => {
@@ -187,9 +207,12 @@ pub fn run(net: &dyn Transport, request: &Request, key: &Secret, dir: &Path, con
     std::fs::create_dir_all(dir).map_err(|e| format!("The folder for generated files could not be made: {e}"))?;
     let provider = request.provider();
     let (header, value) = auth(provider, key);
+    let keep = json!({"expiration_duration_seconds": KEPT_DAYS * 24 * 3600}).to_string();
+    let headers = [(header, value.as_str()), ("X-Fal-Object-Lifecycle-Preference", keep.as_str())];
+    let headers = if provider == Provider::Fal { &headers[..] } else { &headers[..1] };
     let post = |url: &str, body: &Value| {
         control.set("Sending");
-        net.post(url, (header, &value), body.to_string().as_bytes(), if provider == Provider::ElevenLabs { MEDIA } else { ANSWER })
+        net.post(url, headers, body.to_string().as_bytes(), if provider == Provider::ElevenLabs { MEDIA } else { ANSWER })
             .map_err(|e| unsure(provider, &e))
     };
     let name = request.file_stem();
@@ -208,8 +231,8 @@ pub fn run(net: &dyn Transport, request: &Request, key: &Secret, dir: &Path, con
             }
             return audio(provider, post(&format!("{ELEVEN}v1/sound-generation?output_format=mp3_44100_128"), &body)?, dir, &name);
         }
-        Request::Video { .. } => {
-            let (model, body) = fal_body(request).ok_or("This is not a video request.")?;
+        Request::Video { .. } | Request::Overlay { .. } | Request::ClipSound { .. } | Request::ClipChange { .. } => {
+            let (model, body) = fal_body(request).ok_or("The clip could not be read, so nothing was sent.")?;
             let v = parse(provider, post(&format!("{FAL}{model}"), &body)?)?;
             let field = |k: &str| {
                 v[k].as_str().map(str::to_owned).ok_or_else(|| "fal accepted the request but gave no way to follow it. Look in your fal account.".to_owned())
@@ -272,10 +295,13 @@ fn look(net: &dyn Transport, ticket: &Ticket, header: (&str, &str)) -> Result<Lo
                 match net.get(&ticket.result, Some(header), ANSWER)? {
                     // a finished job whose result is a refusal will not change by waiting
                     (status @ 400..=499, body) if status != 429 && status != 401 => Look::Failed(refusal(provider, status, &body)),
-                    answer => match parse(provider, answer)?["video"]["url"].as_str() {
-                        Some(url) => Look::Ready(vec![url.to_owned()]),
-                        None => failed(provider, Some("the answer holds no video")),
-                    },
+                    answer => {
+                        let v = parse(provider, answer)?;
+                        // a film, or a list of sounds
+                        let sounds = v["audio"].as_array().into_iter().flatten().filter_map(|a| a["url"].as_str());
+                        let urls: Vec<String> = v["video"]["url"].as_str().into_iter().chain(sounds).map(str::to_owned).collect();
+                        if urls.is_empty() { failed(provider, Some("the answer holds no file")) } else { Look::Ready(urls) }
+                    }
                 }
             }
             Some("IN_QUEUE") => Look::Waiting("In the queue"),
@@ -346,7 +372,6 @@ pub fn resume(net: &dyn Transport, ticket: &Ticket, key: &Secret, dir: &Path, co
         waited += pause.max(Duration::from_millis(1));
     };
     control.set("Downloading");
-    let extension = if ticket.provider == Provider::Fal { "mp4" } else { "mp3" };
     let mut files = Vec::new();
     for (i, url) in urls.iter().enumerate() {
         if !url.starts_with("https://") {
@@ -359,10 +384,19 @@ pub fn resume(net: &dyn Transport, ticket: &Ticket, key: &Secret, dir: &Path, co
             Err(e) => return Err(format!("The finished file could not be downloaded ({e}). {later}")),
         };
         let name = if urls.len() > 1 { format!("{} take {}", ticket.name, i + 1) } else { ticket.name.clone() };
-        files.push(save(dir, &name, extension, &bytes)?);
+        files.push(save(dir, &name, extension(ticket.provider, &bytes), &bytes)?);
     }
     ticket.drop_file(dir);
     Ok(files)
+}
+
+/// The kind of file, by what it holds: fal sends films and wave sounds.
+fn extension(provider: Provider, bytes: &[u8]) -> &'static str {
+    match provider {
+        _ if bytes.starts_with(b"RIFF") => "wav",
+        Provider::Fal => "mp4",
+        _ => "mp3",
+    }
 }
 
 /// Writes a new file, never over an earlier one.

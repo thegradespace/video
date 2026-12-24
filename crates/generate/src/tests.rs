@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::{Control, Picture, Price, Provider, Request, Secret, Shape, Transport, pending, resume, run, voices};
+use crate::{Clip, Control, Overlay, Picture, Price, Provider, Request, Secret, Shape, Sharpness, Transport, pending, resume, run, voices};
 
 type Answer = Result<(u16, Vec<u8>), String>;
 
@@ -27,8 +27,10 @@ impl Script {
 }
 
 impl Transport for Script {
-    fn post(&self, url: &str, header: (&str, &str), body: &[u8], _: u64) -> Answer {
-        self.next("POST", url, Some(header), body)
+    fn post(&self, url: &str, headers: &[(&str, &str)], body: &[u8], _: u64) -> Answer {
+        // only fal is told how long to keep its files
+        assert_eq!(headers.len(), if url.starts_with("https://queue.fal.run/") { 2 } else { 1 });
+        self.next("POST", url, Some(headers[0]), body)
     }
     fn get(&self, url: &str, header: Option<(&str, &str)>, _: u64) -> Answer {
         self.next("GET", url, header, b"")
@@ -204,4 +206,61 @@ fn unusable_requests_are_stopped_before_sending() {
     assert_eq!(shot(true).price(), Price::About(0.35));
     assert_eq!(shot(true).provider(), Provider::Fal);
     assert_eq!((Shape::of(1920, 1080), Shape::of(1080, 1920), Shape::of(1000, 1000)), (Shape::Wide, Shape::Upright, Shape::Square));
+}
+
+fn clip(seconds: f64) -> Clip {
+    Clip { bytes: vec![1, 2, 3], seconds }
+}
+
+fn made_by_fal(answer: Value, file: &[u8]) -> Script {
+    Script::new(vec![accepted(), ok(json!({"status": "COMPLETED"})), ok(answer), Ok((200, file.to_vec()))])
+}
+
+#[test]
+fn an_effect_is_asked_for_on_black() {
+    let dir = tempfile::tempdir().unwrap();
+    let request = Request::Overlay { overlay: Overlay::Rain, words: "heavy, from the left.".into(), long: true, shape: Shape::Wide };
+    let net = made_by_fal(json!({"video": {"url": "https://v3.fal.media/files/x.mp4"}}), b"film");
+    assert_eq!(run(&net, &request, &key(), dir.path(), &Control::default()).unwrap(), [dir.path().join("Effect Rain.mp4")]);
+    let asked = net.asked.borrow();
+    assert!(asked[0].1.ends_with("/text-to-video"));
+    let words = asked[0].3["prompt"].as_str().unwrap();
+    assert!(words.starts_with("Fine rain falling, backlit streaks, heavy, from the left. Isolated on a pure solid black background"), "{words}");
+    assert_eq!(request.price(), Price::About(0.70));
+    let empty = Request::Overlay { overlay: Overlay::Own, words: " ".into(), long: false, shape: Shape::Wide };
+    assert_eq!(empty.problem().as_deref(), Some("Describe the effect first."));
+}
+
+#[test]
+fn sound_is_matched_to_a_clip() {
+    let dir = tempfile::tempdir().unwrap();
+    let request = Request::ClipSound { clip: clip(6.0), words: String::new() };
+    let net = made_by_fal(json!({"audio": [{"url": "https://v3.fal.media/files/x.wav"}]}), b"RIFFsound");
+    assert_eq!(run(&net, &request, &key(), dir.path(), &Control::default()).unwrap(), [dir.path().join("Matched sound.wav")]);
+    let asked = net.asked.borrow();
+    assert_eq!(asked[0].1, "https://queue.fal.run/mirelo-ai/sfx2.1/video-to-audio");
+    assert_eq!(asked[0].3, json!({"video_url": "data:video/mp4;base64,AQID", "preserve_speech": false, "duration": 6.0, "num_samples": 1}));
+    assert_eq!(request.price(), Price::About(0.12));
+}
+
+#[test]
+fn a_clip_is_changed_and_its_cost_counts_both_ways() {
+    let dir = tempfile::tempdir().unwrap();
+    let request = |seconds, sharpness| Request::ClipChange { clip: clip(seconds), words: "Add falling snow.".into(), sharpness };
+    let net = made_by_fal(json!({"video": {"url": "https://v3.fal.media/files/x.mp4"}}), b"film");
+    assert_eq!(run(&net, &request(5.0, Sharpness::FullHd), &key(), dir.path(), &Control::default()).unwrap(), [dir.path().join("Changed Add falling snow.mp4")]);
+    let asked = net.asked.borrow();
+    assert_eq!(asked[0].1, "https://queue.fal.run/kling/v4/video-to-video/edit");
+    assert_eq!((&asked[0].3["resolution"], &asked[0].3["keep_audio"]), (&json!("1080p"), &json!(true)));
+    assert!(asked[0].3["prompt"].as_str().unwrap().starts_with("Edit @Video1: Add falling snow. Keep everything else"));
+    let Price::About(full) = request(5.0, Sharpness::FullHd).price() else { panic!() };
+    let Price::About(hd) = request(5.0, Sharpness::Hd).price() else { panic!() };
+    assert!((full - 1.41).abs() < 1e-9 && (hd - 0.94).abs() < 1e-9);
+    // too short, too long, and a clip that could not be read: nothing is sent
+    let none = Script::default();
+    for bad in [request(2.0, Sharpness::Hd), request(12.0, Sharpness::Hd), Request::ClipSound { clip: clip(40.0), words: String::new() }] {
+        assert!(run(&none, &bad, &key(), dir.path(), &Control::default()).unwrap_err().contains("cut the clip first"));
+    }
+    let unread = Request::ClipSound { clip: Clip { bytes: Vec::new(), seconds: 5.0 }, words: String::new() };
+    assert!(run(&none, &unread, &key(), dir.path(), &Control::default()).unwrap_err().contains("nothing was sent"));
 }
