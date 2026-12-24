@@ -493,6 +493,9 @@ fn controls_row(
     } else {
         row1.min.x + 116.0
     };
+    // Gradespace Video: a button either side of the magnification, where there is room for them
+    let zoom_buttons = !stacked_controls && (which == Which::Program || rect.width() >= 640.0);
+    let zoom_x = if zoom_buttons { zoom_x + 26.0 } else { zoom_x };
     let zr = Rect::from_min_size(pos2(zoom_x, settings_y), vec2(70.0, 24.0));
     let zoom_label = match mv.zoom {
         None => tl!("Fit").to_string(),
@@ -501,6 +504,16 @@ fn controls_row(
     let zresp = crate::widgets::dropdown_text(ui, zr, &zoom_label, &t, egui::Id::unique((prefix, "zoom")));
     app.auto.add(&format!("{prefix}.zoom"), zr, "Select Zoom Level");
     monitor_view::zoom_menu(app, &zresp, which);
+    if zoom_buttons {
+        for (x, icon, id, closer, tip) in [
+            (zr.min.x - 25.0, Icon::ZoomOut, "zoomOut", false, tl!("Make the picture smaller")),
+            (zr.max.x + 1.0, Icon::ZoomIn, "zoomIn", true, tl!("Make the picture larger")),
+        ] {
+            if view_button(app, ui, Rect::from_min_size(pos2(x, settings_y), vec2(24.0, 24.0)), prefix, icon, id, tip) {
+                monitor_view::zoom_step(app, &ctx, which, closer);
+            }
+        }
+    }
     let res = mv.res;
     let resolution_x = if stacked_controls && which == Which::Source && !separate_source_drag {
         row1.max.x - 90.0
@@ -511,7 +524,11 @@ fn controls_row(
     };
     let rr = Rect::from_min_size(pos2(resolution_x, settings_y), vec2(62.0, 24.0));
     if which == Which::Source && rr.min.x > zr.max.x + 12.0 {
-        crate::panels::source_drag::controls(app, ui, Rect::from_min_max(pos2(zr.max.x + 6.0, settings_y), pos2(rr.min.x - 6.0, settings_y + 24.0)));
+        crate::panels::source_drag::controls(
+            app,
+            ui,
+            Rect::from_min_max(pos2(zr.max.x + if zoom_buttons { 32.0 } else { 6.0 }, settings_y), pos2(rr.min.x - 6.0, settings_y + 24.0)),
+        );
     }
     if separate_source_drag {
         crate::panels::source_drag::controls(app, ui, Rect::from_min_size(pos2(row1.center().x - 52.0, settings_y + 26.0), vec2(104.0, 24.0)));
@@ -525,6 +542,21 @@ fn controls_row(
             }
         }
     });
+    if which == Which::Program
+        && !stacked_controls
+        && view_button(
+            app,
+            ui,
+            Rect::from_min_size(pos2(rr.min.x - 30.0, settings_y), vec2(24.0, 24.0)),
+            prefix,
+            Icon::Fullscreen,
+            "fullScreen",
+            tl!("Watch full screen (Esc to come back)"),
+        )
+        && let Err(e) = crate::menus::invoke(app, &ctx, "view.fullScreenProgram", json!({}))
+    {
+        app.ui.status = e;
+    }
     let wr = Rect::from_min_size(pos2(rr.max.x + 6.0, settings_y + 1.0), vec2(22.0, 22.0));
     let wresp = ui.interact(wr, egui::Id::unique((prefix, "wrench")), Sense::click());
     icons::paint(ui.painter(), wr.shrink(4.0), Icon::Wrench, if wresp.hovered() { t.tab_text_active } else { t.icon });
@@ -586,6 +618,22 @@ fn controls_row(
     let bar = Rect::from_min_size(pos2(rect.min.x + 14.0, settings_y + 28.0 + source_drag_h), vec2(rect.width() - 28.0, 22.0));
     let zoom_bar = Rect::from_min_size(pos2(bar.min.x, bar.max.y + 2.0), vec2(bar.width(), 13.0));
     (bar, zoom_bar)
+}
+
+/// A small button of the monitor's view row; whether it was clicked.
+fn view_button(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, prefix: &str, icon: Icon, id: &str, tip: &str) -> bool {
+    let t = app.tokens;
+    let resp = ui.interact(rect, egui::Id::unique((prefix, id)), Sense::click()).on_hover_text(tip);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+    app.auto.add_response(&format!("{prefix}.{id}"), &resp, tip);
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, 5.0, t.hover);
+    }
+    if resp.has_focus() {
+        ui.painter().rect_stroke(rect, 5.0, Stroke::new(1.5, t.focus), StrokeKind::Inside);
+    }
+    icons::paint(ui.painter(), rect.shrink(3.0), icon, if resp.hovered() { t.tab_text_active } else { t.icon });
+    resp.clicked()
 }
 
 /// How many of a paused monitor's latest requests are remembered ([`asked_before`]): about a
@@ -1256,15 +1304,24 @@ fn transport_is_lit(command: &str, proxies_enabled: bool, loop_enabled: bool) ->
     }
 }
 
-/// Draw one transport button with a unique id, automation registration, hover fill, proxy accent and a larger play icon; returns whether it was clicked.
+/// Draw one transport button with a unique id, automation registration, hover fill, proxy accent and the round Play button; returns whether it was clicked.
 fn transport_button(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, prefix: &str, icon: Icon, command: &str, label: &str) -> bool {
     let t = app.tokens;
     let response = ui.interact(rect, egui::Id::unique((prefix, command)), Sense::click()).on_hover_text(label);
     app.auto.add_response(&format!("{prefix}.transport.{command}"), &response, label);
+    // Play stands out: a solid round button
+    if matches!(command, "playback.toggle" | "source.playback.toggle") {
+        ui.painter().circle_filled(rect.center(), if response.hovered() { 16.0 } else { 15.0 }, t.tab_text_active);
+        if response.has_focus() {
+            ui.painter().circle_stroke(rect.center(), 15.0, Stroke::new(2.0, t.focus));
+        }
+        icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(18.0, 18.0)), icon, t.panel_bg);
+        return response.clicked();
+    }
     if response.hovered() {
         ui.painter().rect_filled(rect, 4.0, t.hover);
     }
-    let size = if matches!(command, "playback.toggle" | "source.playback.toggle") { 20.0 } else { 18.0 };
+    let size = 18.0;
     // Loop shows as active (accent) while looping is on; both monitors use this command id, so check the prefix.
     let loop_enabled = transport_loop_on(app, prefix.starts_with("source"));
     let color = if transport_is_lit(command, app.session.media.use_proxies(), loop_enabled) {

@@ -243,7 +243,12 @@ fn typed_body(ui: &mut egui::Ui, cx: &mut Ctx, st: &EssentialSound, items: &[Tra
         let mut done = false;
         ui.horizontal(|ui| {
             let r = crate::widgets::accessible_name(
-                ui.add(egui::TextEdit::singleline(&mut d).hint_text(tl!("Preset name")).desired_width(ui.available_width() - 70.0)),
+                ui.add(
+                    egui::TextEdit::singleline(&mut d)
+                        .align(egui::Align2::LEFT_CENTER)
+                        .hint_text(tl!("Preset name"))
+                        .desired_width(ui.available_width() - 70.0),
+                ),
                 "Preset name",
             );
             cx.auto.add("essentialSound.preset.name", r.rect, "Preset name");
@@ -625,24 +630,9 @@ pub fn type_icon(p: &Painter, r: Rect, kind: AudioType, col: Color32) {
     let s = Stroke::new(1.4, col);
     let at = |x: f32, y: f32| pos2(r.min.x + x * r.width(), r.min.y + y * r.height());
     match kind {
-        AudioType::Dialogue => {
-            let b = Rect::from_min_max(at(0.08, 0.12), at(0.92, 0.68));
-            p.rect_stroke(b, r.width() * 0.16, s, StrokeKind::Middle);
-            p.add(egui::Shape::line(vec![at(0.3, 0.68), at(0.24, 0.9), at(0.48, 0.68)], s));
-        }
-        AudioType::Music => {
-            p.circle_filled(at(0.32, 0.78), r.width() * 0.15, col);
-            p.line_segment([at(0.45, 0.78), at(0.45, 0.1)], s);
-            p.add(egui::Shape::line(vec![at(0.45, 0.1), at(0.78, 0.3), at(0.78, 0.48)], s));
-        }
-        AudioType::Sfx => {
-            let c = r.center();
-            for k in 0..12 {
-                let a = k as f32 * std::f32::consts::TAU / 12.0;
-                let len = if k % 2 == 0 { 0.5 } else { 0.3 } * r.width();
-                p.line_segment([c, c + vec2(a.cos(), a.sin()) * len], s);
-            }
-        }
+        AudioType::Dialogue => crate::icons::paint(p, r, crate::icons::Icon::Chat, col),
+        AudioType::Music => crate::icons::paint(p, r, crate::icons::Icon::Music, col),
+        AudioType::Sfx => crate::icons::paint(p, r, crate::icons::Icon::Speaker, col),
         AudioType::Ambience => {
             for (k, y) in [0.3f32, 0.55, 0.8].iter().enumerate() {
                 let pts: Vec<_> = (0..=12)

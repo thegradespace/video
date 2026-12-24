@@ -66,6 +66,8 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     uic!("view.zoomIn", "Zoom In", ["View"], Some("=")),
     uic!("view.zoomOut", "Zoom Out", ["View"], Some("-")),
     uic!("view.zoomToSequence", "Zoom to Sequence", ["View"], Some("\\")),
+    uic!("view.zoomToClip", "Zoom to Chosen Clip", ["View"], None),
+    uic!("view.sideMenu", "Side Menu", ["View"], None),
     uic!("view.resetInterfaceZoom", "Reset Interface Zoom", ["View"], None),
     uic!("view.playbackRes.full", "Full", ["View", "Playback Resolution"], None),
     uic!("view.playbackRes.half", "1/2", ["View", "Playback Resolution"], None),
@@ -123,6 +125,12 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     uic!("view.theme.medium", "Dark", ["View", "Appearance"], None),
     uic!("view.theme.light", "Light", ["View", "Appearance"], None),
     uic!("view.appearanceMode.next", "Next Appearance Mode", ["View", "Appearance"], None),
+    uic!("window.workspace.studio", "Studio", ["Window", "Workspaces"], None),
+    uic!("window.workspace.classic", "Classic", ["Window", "Workspaces"], None),
+    uic!("window.workspace.focus", "Focus", ["Window", "Workspaces"], None),
+    uic!("window.workspace.media", "Media", ["Window", "Workspaces"], None),
+    uic!("window.workspace.titles", "Titles", ["Window", "Workspaces"], None),
+    uic!("window.workspace.generate", "Generate", ["Window", "Workspaces"], None),
     uic!("window.workspace.editing", "Editing", ["Window", "Workspaces"], Some("Alt+Shift+1")),
     uic!("window.workspace.assembly", "Assembly", ["Window", "Workspaces"], Some("Alt+Shift+2")),
     uic!("window.workspace.color", "Color", ["Window", "Workspaces"], Some("Alt+Shift+3")),
@@ -210,7 +218,27 @@ pub fn invoke(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, params: Val
     if text_field_window(ctx).is_some() && edits_text(id) {
         return activate_native(app, ctx, id);
     }
-    invoke_command(app, ctx, id, params)
+    let before = (app.session.playhead(), app.session.state.selection.clone());
+    let result = invoke_command(app, ctx, id, params);
+    if let Ok(answer) = &result
+        && let Some(said) = nothing_done(id, answer, (app.session.playhead(), app.session.state.selection.clone()) == before)
+    {
+        app.ui.status = said.into();
+    }
+    result
+}
+
+/// Commands that can succeed without anything to see: what the status line says then.
+fn nothing_done(id: &str, answer: &Value, still: bool) -> Option<&'static str> {
+    match id {
+        "window.workspace.saveChanges" => Some(tl!("Layout saved")),
+        "edit.selectAllMatching" if still => Some(tl!("No other clips like the chosen ones")),
+        "edit.consolidateDuplicates" if answer["removed"].as_array().is_some_and(Vec::is_empty) => Some(tl!("No duplicate clips found")),
+        "sequence.goToPrevGap" | "sequence.goToNextGap" | "sequence.goToPrevGapInTrack" | "sequence.goToNextGapInTrack" if still => {
+            Some(tl!("No gap that way"))
+        }
+        _ => None,
+    }
 }
 
 pub(crate) fn menu_items_with_focus(app: &FilmcraftApp, ctx: &egui::Context) -> Vec<MenuItem> {
@@ -602,6 +630,22 @@ pub fn invoke_command(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, mut
         "view.zoomToSequence" => {
             app.ui.timeline.fit_pending = true;
             return Ok(Value::Null);
+        }
+        "view.zoomToClip" => {
+            let seq = app.session.active_sequence().ok_or("open a sequence first")?;
+            let chosen = |it: &&filmcraft_project::TrackItem| app.session.state.selection.contains(&it.id);
+            let clips = || seq.video_tracks.iter().chain(&seq.audio_tracks).flat_map(|t| &t.items).filter(chosen);
+            let (Some(start), Some(end)) = (clips().map(|c| c.start.seconds()).reduce(f64::min), clips().map(|c| c.end().seconds()).reduce(f64::max)) else {
+                return Err(tl!("Choose a clip first").into());
+            };
+            let (whole, width) = (seq.duration().seconds(), app.last_timeline_width);
+            crate::panels::timeline::zoom_to(&mut app.ui.timeline, start, end, width, whole);
+            return Ok(Value::Null);
+        }
+        "view.sideMenu" => {
+            let shown = !app.workspaces.view.side_menu_shown();
+            app.set_view_prefs(|v| v.side_menu = Some(shown));
+            return Ok(json!({"shown": shown}));
         }
         // the whole interface back to Settings ▸ Appearance ▸ UI Scale, after Ctrl+Plus or a mouse
         // mapped to page zoom scaled it (#2253)
@@ -1085,6 +1129,7 @@ pub fn menu_items(app: &FilmcraftApp) -> Vec<MenuItem> {
     for it in &mut v {
         it.label = app.ui.language.tr(&it.label).to_string();
         match it.id.as_str() {
+            "view.sideMenu" => it.checked = Some(app.workspaces.view.side_menu_shown()),
             "app.language.english" => it.checked = Some(app.ui.language == crate::i18n::Language::En),
             "app.language.japanese" => it.checked = Some(app.ui.language == crate::i18n::Language::Ja),
             "app.language.spanish" => it.checked = Some(app.ui.language == crate::i18n::Language::Es),

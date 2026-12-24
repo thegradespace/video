@@ -128,6 +128,20 @@ pub enum Icon {
     Moon,
     /// Colour parameters: pick a colour from the Program monitor (a pipette).
     Eyedropper,
+    /// The editing bar: cut at the playhead, trim to it, delete closing the gap, and the zoom buttons.
+    Split,
+    TrimStart,
+    TrimEnd,
+    CloseGap,
+    ZoomIn,
+    ZoomOut,
+    ZoomClip,
+    FitWidth,
+    /// The side menu's sections.
+    Palette,
+    Music,
+    MapPin,
+    Robot,
 }
 
 pub struct Pen16<'a> {
@@ -239,11 +253,80 @@ impl Pen16<'_> {
     }
 }
 
-/// Paint `icon` centred in `rect`.
+/// Paint `icon` centred in `rect`: the soft duotone drawing of [`crate::icon_art`], or for the small marks
+/// it has none of (chevrons, the menu mark, close, plus) the drawing in code.
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
+    let side = rect.width().min(rect.height());
+    if !(side.is_finite() && side >= 1.0) {
+        return;
+    }
+    let Some(at) = art(icon) else { return paint_pen(painter, rect, icon, color) };
+    let ppp = painter.pixels_per_point();
+    let px = ((side * ppp).round() as u32).clamp(1, MAX_ICON_PX);
+    let Some(texture) = texture(painter.ctx(), at, px) else { return paint_pen(painter, rect, icon, color) };
+    // on whole device pixels, so the drawing stays sharp
+    let side = px as f32 / ppp;
+    let min = rect.center() - vec2(side, side) / 2.0;
+    let min = pos2((min.x * ppp).round() / ppp, (min.y * ppp).round() / ppp);
+    painter.image(texture, Rect::from_min_size(min, vec2(side, side)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), color);
+}
+
+/// The largest side an icon is drawn at, in device pixels.
+const MAX_ICON_PX: u32 = 512;
+
+/// The craft-ui icon id of `icon`'s drawing, for the framework's own controls; `None` without one.
+pub fn id(icon: Icon) -> Option<craft_behavior::IconId> {
+    art(icon).map(|at| craft_behavior::IconId::new(crate::icon_art::ART[at].0))
+}
+
+/// Where `icon`'s document is in [`crate::icon_art::ART`].
+fn art(icon: Icon) -> Option<usize> {
+    let name = format!("gsv.{icon:?}");
+    crate::icon_art::ART.binary_search_by(|(known, _)| (*known).cmp(name.as_str())).ok()
+}
+
+/// The drawings already made for a context, by document and side in pixels.
+#[derive(Clone, Default)]
+struct Drawn(std::sync::Arc<std::collections::HashMap<(usize, u32), Option<egui::TextureHandle>>>);
+
+/// The document `at`, drawn white `px` pixels wide; the painter tints it. `None` when it can't be drawn.
+fn texture(ctx: &egui::Context, at: usize, px: u32) -> Option<egui::TextureId> {
+    let id = egui::Id::unique("gsv-icon-drawings");
+    let known = ctx.data(|d| d.get_temp::<Drawn>(id)).unwrap_or_default();
+    if let Some(done) = known.0.get(&(at, px)) {
+        return done.as_ref().map(egui::TextureHandle::id);
+    }
+    drop(known);
+    let (name, svg) = crate::icon_art::ART[at];
+    let handle = match raster(svg, px) {
+        Ok(image) => Some(ctx.load_texture(format!("{name}@{px}"), image, egui::TextureOptions::LINEAR)),
+        Err(error) => {
+            log::error!("icon {name}: {error}");
+            None
+        }
+    };
+    let texture = handle.as_ref().map(egui::TextureHandle::id);
+    ctx.data_mut(|d| {
+        std::sync::Arc::make_mut(&mut d.get_temp_mut_or_default::<Drawn>(id).0).insert((at, px), handle);
+    });
+    texture
+}
+
+fn raster(svg: &[u8], px: u32) -> Result<egui::ColorImage, String> {
+    use craft_svg::tree::{self, draw::tiny_skia, usvg};
+    let tree = tree::parse(svg, &tree::Limits::default(), &usvg::Options::default()).map_err(|e| e.to_string())?;
+    let scale = tiny_skia::Transform::from_scale(px as f32 / tree.size().width(), px as f32 / tree.size().height());
+    let drawn = tree::draw::render(&tree, scale, px, px, 0, 64 << 20).map_err(|refusal| refusal.message)?;
+    Ok(egui::ColorImage::new([px as usize; 2], drawn.pixels().iter().map(|p| Color32::from_white_alpha(p.alpha())).collect()))
+}
+
+/// Paint `icon` centred in `rect` with the pen.
+fn paint_pen(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let pen = Pen16 { painter, rect, color, width: 1.25 };
     use Icon::*;
     match icon {
+        // always drawn from `icon_art`
+        Split | TrimStart | TrimEnd | CloseGap | ZoomIn | ZoomOut | ZoomClip | FitWidth | Palette | Music | MapPin | Robot => {}
         Selection => pen.fill(&[(4.0, 2.0), (4.0, 13.0), (6.8, 10.4), (8.8, 14.6), (10.4, 13.9), (8.5, 9.8), (12.2, 9.6)]),
         TrackSelectFwd => {
             pen.fill(&[(2.0, 3.0), (2.0, 11.0), (4.0, 9.2), (5.4, 12.2), (6.6, 11.6), (5.3, 8.7), (7.8, 8.5)]);
@@ -933,7 +1016,7 @@ mod tests {
         let mut shapes = Vec::new();
         for _ in 0..2 {
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                paint(ui.painter(), Rect::from_min_size(pos2(10.3, 7.7), vec2(size, size)), icon, Color32::WHITE);
+                paint_pen(ui.painter(), Rect::from_min_size(pos2(10.3, 7.7), vec2(size, size)), icon, Color32::WHITE);
             });
             out.textures_delta.clear();
             shapes = out.shapes.into_iter().map(|c| c.shape).collect();
@@ -1000,6 +1083,20 @@ mod tests {
                         brace.points.iter().filter(|p| p.y < center_y - 1.0).min_by(|a, b| (a.y - center_y).abs().total_cmp(&(b.y - center_y).abs())).unwrap();
                     assert!((middle.x - stem.x).abs() * ppp >= 1.0 - 1e-3, "{icon:?}, {ppp}x, {size}: brace collapsed to a square bracket");
                 }
+            }
+        }
+    }
+
+    /// Every icon of the art table names an `Icon` and draws, with some ink and nothing cut off at its edges' corners.
+    #[test]
+    fn every_drawing_belongs_to_an_icon_and_draws() {
+        assert!(crate::icon_art::ART.is_sorted_by_key(|(name, _)| *name), "the table is looked up by bisection");
+        for (name, svg) in crate::icon_art::ART {
+            let variant = name.strip_prefix("gsv.").unwrap();
+            assert!(serde_json::from_value::<Icon>(serde_json::json!(variant)).is_ok(), "{name} names no Icon");
+            for px in [14, 34] {
+                let image = raster(svg, px).unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert!(image.pixels.iter().any(|p| p.a() > 150), "{name} at {px} px draws nothing solid");
             }
         }
     }

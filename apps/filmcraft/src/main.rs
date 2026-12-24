@@ -579,6 +579,7 @@ fn app_creator(
         let mut app = FilmcraftApp::new(session);
         // Gradespace Video never asks for a newer release at start: new versions come from Gradespace.
         app.set_startup_update_check(false);
+        app.adopt_layouts();
         if let Some(health) = session_notice {
             // Updated by ArtCraft Launcher, never by the stable updater.
             app.disable_updates();

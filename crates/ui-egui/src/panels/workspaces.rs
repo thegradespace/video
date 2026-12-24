@@ -65,6 +65,7 @@ fn save(app: &mut FilmcraftApp, name: &str) -> Result<(), String> {
         None => saved.push(entry),
     }
     next.current = name.to_string();
+    next.view.forget(name);
     // the saved layout is the layout in use: nothing older remembered may win over it at launch
     if next.last.as_ref().is_some_and(|l| l.name == name) {
         next.last = None;
@@ -109,6 +110,12 @@ fn rename(app: &mut FilmcraftApp, from: &str, to: &str) -> Result<Value, String>
     if let Some(l) = next.last.as_mut().filter(|l| l.name == from) {
         l.name = to.clone();
     }
+    for l in next.view.left.iter_mut().filter(|l| l.name == from) {
+        l.name = to.clone();
+    }
+    if next.view.edit_layout == from {
+        next.view.edit_layout = to.clone();
+    }
     if next.current == from {
         next.current = to.clone();
     }
@@ -124,6 +131,7 @@ fn delete(app: &mut FilmcraftApp, name: &str) -> Result<Value, String> {
     let mut next = app.workspaces.clone();
     let before = next.saved.len();
     next.saved.retain(|s| s.name != name);
+    next.view.forget(name);
     // a deleted workspace, or a built-in back to its original, has no remembered layout either
     if next.last.as_ref().is_some_and(|l| l.name == name) {
         next.last = None;
@@ -133,7 +141,7 @@ fn delete(app: &mut FilmcraftApp, name: &str) -> Result<Value, String> {
     }
     app.set_workspaces(next)?;
     if app.ui.workspace == name {
-        app.set_workspace(if is_builtin(name) { name } else { "Editing" });
+        app.set_workspace(if is_builtin(name) { name } else { dock::LAYOUTS[0] });
     }
     Ok(if is_builtin(name) { json!({"restored": name}) } else { json!({"deleted": name}) })
 }
@@ -226,7 +234,7 @@ pub fn dialogs(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 let own = sel.as_deref().is_some_and(|s| !is_builtin(s));
                 ui.horizontal(|ui| {
                     ui.label(tl!("Name:"));
-                    let r = crate::widgets::accessible_name(ui.add_enabled(own, egui::TextEdit::singleline(name)), "Name");
+                    let r = crate::widgets::accessible_name(ui.add_enabled(own, egui::TextEdit::singleline(name).align(egui::Align2::LEFT_CENTER)), "Name");
                     push("workspaces.edit.name", &r, "Name");
                     let r = ui.add_enabled(own && sel.as_deref() != Some(name.trim()), egui::Button::new(tl!("Rename")));
                     push("workspaces.edit.rename", &r, "Rename");

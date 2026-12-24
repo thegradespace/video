@@ -285,7 +285,13 @@ fn timecode_field(ui: &mut egui::Ui, value: &mut String, rate: filmcraft_time::F
     let margin = egui::Margin::symmetric(4, 3);
     let width = ui.painter().layout_no_wrap(sample.into(), font.clone(), ui.visuals().text_color()).size().x + margin.sum().x + 2.0;
     crate::widgets::accessible_name(
-        ui.add(egui::TextEdit::singleline(&mut TimecodeBuffer(value, sample.len())).font(font).margin(margin).desired_width(width)),
+        ui.add(
+            egui::TextEdit::singleline(&mut TimecodeBuffer(value, sample.len()))
+                .align(egui::Align2::LEFT_CENTER)
+                .font(font)
+                .margin(margin)
+                .desired_width(width),
+        ),
         label,
     )
 }
@@ -331,7 +337,10 @@ fn field_row_height(ui: &mut egui::Ui, label: &str, min_height: f32, contents: i
 
 fn fields(app: &mut FilmcraftApp, ui: &mut egui::Ui, draft: &mut Draft, rate: filmcraft_time::FrameRate) {
     field_row(ui, tl!("Name"), |ui| {
-        let response = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut draft.name).desired_width(f32::INFINITY)), tl!("Name"));
+        let response = crate::widgets::accessible_name(
+            ui.add(egui::TextEdit::singleline(&mut draft.name).align(egui::Align2::LEFT_CENTER).desired_width(f32::INFINITY)),
+            tl!("Name"),
+        );
         app.auto.add_response("markerProperties.name", &response, tl!("Name"));
         if draft.focus_name {
             response.request_focus();
@@ -341,7 +350,10 @@ fn fields(app: &mut FilmcraftApp, ui: &mut egui::Ui, draft: &mut Draft, rate: fi
     ui.add_space(6.0);
     // Useful for multi-user projects: attribution belongs to the marker, not the current OS user.
     field_row(ui, tl!("Author"), |ui| {
-        let response = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut draft.author).desired_width(f32::INFINITY)), tl!("Author"));
+        let response = crate::widgets::accessible_name(
+            ui.add(egui::TextEdit::singleline(&mut draft.author).align(egui::Align2::LEFT_CENTER).desired_width(f32::INFINITY)),
+            tl!("Author"),
+        );
         app.auto.add_response("markerProperties.author", &response, tl!("Author"));
     });
     ui.add_space(10.0);
@@ -429,6 +441,7 @@ fn fields(app: &mut FilmcraftApp, ui: &mut egui::Ui, draft: &mut Draft, rate: fi
                     if kind == MarkerKind::WebLink && draft.kind == MarkerKind::WebLink {
                         let response = ui.add(
                             egui::TextEdit::singleline(&mut draft.url)
+                                .align(egui::Align2::LEFT_CENTER)
                                 .desired_width((ui.available_size_before_wrap().x - ui.spacing().item_spacing.x - 24.0).max(60.0))
                                 .char_limit(8192)
                                 .hint_text("https://"),

@@ -111,7 +111,14 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 }
                 for d in items.iter().filter(|d| sub(d) == s) {
                     let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::click_and_drag());
-                    if resp.hovered() {
+                    let chosen_id = egui::Id::unique("effects-chosen");
+                    if resp.clicked() {
+                        ui.data_mut(|m| m.insert_temp(chosen_id, d.id.to_string()));
+                        app.ui.status = tl!("Drag it onto a clip, or double-click to add it to the chosen clip").into();
+                    }
+                    if ui.data(|m| m.get_temp::<String>(chosen_id)).is_some_and(|id| id == d.id) {
+                        ui.painter().rect_filled(r, 4.0, t.row_selected);
+                    } else if resp.hovered() {
                         ui.painter().rect_filled(r, 0.0, t.hover);
                     }
                     // inside the top folder, or inside its sub-folder

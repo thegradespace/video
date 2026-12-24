@@ -37,7 +37,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
             ProjectDialog::SavePresetAs { name } => {
                 ui.horizontal(|ui| {
                     ui.label(tl!("Name:"));
-                    let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(name).desired_width(240.0)), "Name");
+                    let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(name).align(egui::Align2::LEFT_CENTER).desired_width(240.0)), "Name");
                     push(app, "projectDialog.name", &r, "Name");
                 });
                 if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -75,7 +75,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
             ProjectDialog::SaveArrangement { name, bin, width } => {
                 ui.horizontal(|ui| {
                     ui.label(tl!("Name:"));
-                    let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(name).desired_width(240.0)), "Name");
+                    let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(name).align(egui::Align2::LEFT_CENTER).desired_width(240.0)), "Name");
                     push(app, "projectDialog.name", &r, "Name");
                 });
                 if ok_cancel(app, ui, &mut close) && !name.trim().is_empty() {
@@ -132,8 +132,10 @@ fn metadata_display(app: &mut FilmcraftApp, ui: &mut egui::Ui, columns: &mut Vec
     let all = filmcraft_engine::project_panel::all_columns(&app.session.project);
     ui.horizontal(|ui| {
         ui.label(tl!("Show:"));
-        let r =
-            crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(filter).hint_text(tl!("Search fields")).desired_width(220.0)), "Search fields");
+        let r = crate::widgets::accessible_name(
+            ui.add(egui::TextEdit::singleline(filter).align(egui::Align2::LEFT_CENTER).hint_text(tl!("Search fields")).desired_width(220.0)),
+            "Search fields",
+        );
         push(app, "projectDialog.filter", &r, "Search fields");
     });
     ui.add_space(4.0);
@@ -226,7 +228,10 @@ fn manage_presets(app: &mut FilmcraftApp, ui: &mut egui::Ui, selected: &mut usiz
     let filled = presets.get(*selected).is_some_and(Option::is_some);
     ui.horizontal(|ui| {
         ui.label(tl!("Name:"));
-        let r = crate::widgets::accessible_name(ui.add_enabled(filled, egui::TextEdit::singleline(name).desired_width(200.0)), "Name");
+        let r = crate::widgets::accessible_name(
+            ui.add_enabled(filled, egui::TextEdit::singleline(name).align(egui::Align2::LEFT_CENTER).desired_width(200.0)),
+            "Name",
+        );
         push(app, "projectDialog.name", &r, "Name");
         let b = ui.add_enabled(filled, egui::Button::new(tl!("Rename")));
         push(app, "projectDialog.rename", &b, "Rename");

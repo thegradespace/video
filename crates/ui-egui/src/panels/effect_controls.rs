@@ -894,7 +894,7 @@ fn param_value_widget(
             // as the hex field in Settings ▸ Appearance.
             let hex_id = id.with("hex");
             let mut text = vui.data(|m| m.get_temp::<String>(hex_id)).unwrap_or_else(|| filmcraft_color::to_hex([c[0], c[1], c[2], 1.0]));
-            let h = vui.add(egui::TextEdit::singleline(&mut text).desired_width(70.0).font(egui::TextStyle::Monospace));
+            let h = vui.add(egui::TextEdit::singleline(&mut text).align(egui::Align2::LEFT_CENTER).desired_width(70.0).font(egui::TextStyle::Monospace));
             app.auto.add(&format!("effectControls.{}.{}.hex", e.effect, pkey), h.rect, "Hex");
             if h.has_focus() {
                 vui.data_mut(|m| m.insert_temp(hex_id, text.clone()));
@@ -961,7 +961,10 @@ fn param_value_widget(
         (ParamKind::Text, ParamValue::Text(s)) if !pd.id.ends_with("_lut") => {
             // edited in a buffer; committed (one undo step) when the field loses focus
             let mut buf = vui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| s.clone());
-            let r = crate::widgets::accessible_name(vui.add(egui::TextEdit::singleline(&mut buf).desired_width(160.0)), crate::i18n::t(pd.label));
+            let r = crate::widgets::accessible_name(
+                vui.add(egui::TextEdit::singleline(&mut buf).align(egui::Align2::LEFT_CENTER).desired_width(160.0)),
+                crate::i18n::t(pd.label),
+            );
             app.auto.add(&format!("effectControls.text.{}.{}", idx, pd.id), r.rect, pd.label);
             crate::widgets::select_all_on_focus(vui, &r, &buf);
             if r.lost_focus() {

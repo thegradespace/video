@@ -273,7 +273,10 @@ fn header(app: &mut FilmcraftApp, ui: &mut egui::Ui, t: &Tokens) {
     if let Some(mut name) = app.shortcut_editor.save_name.clone() {
         ui.horizontal(|ui| {
             ui.label(RichText::new(tl!("Save preset as:")).size(13.0).color(t.text_dim));
-            let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut name).desired_width(260.0)), "Preset name");
+            let r = crate::widgets::accessible_name(
+                ui.add(egui::TextEdit::singleline(&mut name).align(egui::Align2::LEFT_CENTER).desired_width(260.0)),
+                "Preset name",
+            );
             app.auto.add("shortcuts.saveAs.name", r.rect, "Preset name");
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if small_button(app, ui, "shortcuts.saveAs.ok", tl!("Save"), !name.trim().is_empty()) || enter {
@@ -784,7 +787,7 @@ fn command_list(app: &mut FilmcraftApp, ui: &mut egui::Ui, height: f32, t: &Toke
     ui.horizontal(|ui| {
         let mut q = app.shortcut_editor.search.clone();
         let r = crate::widgets::accessible_name(
-            ui.add(egui::TextEdit::singleline(&mut q).hint_text(tl!("Search commands or keys")).desired_width(320.0)),
+            ui.add(egui::TextEdit::singleline(&mut q).align(egui::Align2::LEFT_CENTER).hint_text(tl!("Search commands or keys")).desired_width(320.0)),
             "Search commands or keys",
         );
         app.auto.add("shortcuts.search", r.rect, "Search");

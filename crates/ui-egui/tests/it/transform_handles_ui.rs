@@ -8,7 +8,7 @@
 
 use std::sync::mpsc::channel;
 
-use crate::support::{Drive, demo_session, driver, save_settled_shot, start};
+use crate::support::{Drive, demo_session, driver, plain, save_settled_shot, start};
 use egui_kittest::Harness;
 use filmcraft_project::{ClipId, ParamValue};
 use filmcraft_time::Tick;
@@ -399,7 +399,7 @@ fn guides_masks_and_graphics_take_the_left_button_only() {
 /// ones that would be off the monitor stop at its edge, and dragging them still scales (#1393).
 #[test]
 fn handles_stay_in_reach_when_the_picture_is_past_the_edge() {
-    let mut d = Driver::demo();
+    let mut d = plain(Driver::demo());
     let (clip, _) = d.first_clip();
     // centred on the frame's bottom-right corner: the right and bottom handles are beyond it
     d.exec("effects.setParam", json!({"clip": clip, "effect": "motion", "param": "position", "value": [1920.0, 1080.0]}));
@@ -410,7 +410,8 @@ fn handles_stay_in_reach_when_the_picture_is_past_the_edge() {
     let (hx, hy) = d.center("program.transform.handle.2");
     assert!(hx < 1600.0 && hy < 980.0, "the bottom-right handle is on screen: ({hx}, {hy})");
     // (its true place is about 280 points right of the picture, past the monitor)
-    assert!(hx <= pic[0] + pic[2] + 40.0 && hy <= pic[1] + pic[3] + 40.0, "and on the monitor: ({hx}, {hy}), picture {pic:?}");
+    let monitor = d.rect("panel.Program");
+    assert!(hx <= monitor[0] + monitor[2] && hy <= pic[1] + pic[3] + 40.0, "and on the monitor: ({hx}, {hy}), monitor {monitor:?}, picture {pic:?}");
     let p0 = d.point(clip, "motion", "position");
     d.drag("program.transform.handle.2", -30.0, -30.0);
     let s = d.num(clip, "motion", "scale");

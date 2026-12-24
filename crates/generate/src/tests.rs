@@ -248,7 +248,10 @@ fn a_clip_is_changed_and_its_cost_counts_both_ways() {
     let dir = tempfile::tempdir().unwrap();
     let request = |seconds, sharpness| Request::ClipChange { clip: clip(seconds), words: "Add falling snow.".into(), sharpness };
     let net = made_by_fal(json!({"video": {"url": "https://v3.fal.media/files/x.mp4"}}), b"film");
-    assert_eq!(run(&net, &request(5.0, Sharpness::FullHd), &key(), dir.path(), &Control::default()).unwrap(), [dir.path().join("Changed Add falling snow.mp4")]);
+    assert_eq!(
+        run(&net, &request(5.0, Sharpness::FullHd), &key(), dir.path(), &Control::default()).unwrap(),
+        [dir.path().join("Changed Add falling snow.mp4")]
+    );
     let asked = net.asked.borrow();
     assert_eq!(asked[0].1, "https://queue.fal.run/kling/v4/video-to-video/edit");
     assert_eq!((&asked[0].3["resolution"], &asked[0].3["keep_audio"]), (&json!("1080p"), &json!(true)));

@@ -1,0 +1,8 @@
+asset:        Jost-SemiBold.ttf
+title:        Jost SemiBold (titles)
+author:       The Jost Project Authors
+source:       https://github.com/indestructible-type/Jost
+license:      OFL-1.1
+license-file: assets/fonts/brand/OFL-Jost.txt
+added:        2026-12-24 by Gradespace Ltd
+notes:        Static instance of the variable font at this weight, embedded by crates/ui-egui/src/theme.rs.

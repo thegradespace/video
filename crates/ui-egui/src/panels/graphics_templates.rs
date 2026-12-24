@@ -178,7 +178,12 @@ fn browse(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let st = &mut app.ui.gfx_templates;
     b.horizontal(|ui| {
         let r = crate::widgets::accessible_name(
-            ui.add(egui::TextEdit::singleline(&mut st.query).hint_text(tl!("Search templates")).desired_width((ui.available_width() - 230.0).max(110.0))),
+            ui.add(
+                egui::TextEdit::singleline(&mut st.query)
+                    .align(egui::Align2::LEFT_CENTER)
+                    .hint_text(tl!("Search templates"))
+                    .desired_width((ui.available_width() - 230.0).max(110.0)),
+            ),
             "Search templates",
         );
         elems.push(("gfxTemplates.search".into(), r.rect, "Search".into()));
@@ -394,7 +399,10 @@ pub fn template_controls(
                     _ => String::new(),
                 };
                 let before = s.clone();
-                let r = crate::widgets::accessible_name(vui.add(egui::TextEdit::singleline(&mut s).desired_width(vui.available_width() - 4.0)), c.name.clone());
+                let r = crate::widgets::accessible_name(
+                    vui.add(egui::TextEdit::singleline(&mut s).align(egui::Align2::LEFT_CENTER).desired_width(vui.available_width() - 4.0)),
+                    c.name.clone(),
+                );
                 autos.push((id, r.rect, c.name.clone()));
                 if s != before {
                     set(json!(s), actions);
@@ -664,15 +672,24 @@ fn export_dialog(app: &mut FilmcraftApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             egui::Grid::new("gfx-export-grid").num_columns(2).show(ui, |ui| {
                 ui.label(tl!("Name:"));
-                let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(260.0)), "Name");
+                let r = crate::widgets::accessible_name(
+                    ui.add(egui::TextEdit::singleline(&mut d.name).align(egui::Align2::LEFT_CENTER).desired_width(260.0)),
+                    "Name",
+                );
                 elems.push(("exportTemplate.name".into(), r.rect, "Name".into()));
                 ui.end_row();
                 ui.label(tl!("Category:"));
-                let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut d.category).desired_width(260.0)), "Category");
+                let r = crate::widgets::accessible_name(
+                    ui.add(egui::TextEdit::singleline(&mut d.category).align(egui::Align2::LEFT_CENTER).desired_width(260.0)),
+                    "Category",
+                );
                 elems.push(("exportTemplate.category".into(), r.rect, "Category".into()));
                 ui.end_row();
                 ui.label(tl!("Description:"));
-                let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut d.description).desired_width(260.0)), "Description");
+                let r = crate::widgets::accessible_name(
+                    ui.add(egui::TextEdit::singleline(&mut d.description).align(egui::Align2::LEFT_CENTER).desired_width(260.0)),
+                    "Description",
+                );
                 elems.push(("exportTemplate.description".into(), r.rect, "Description".into()));
                 ui.end_row();
             });
@@ -684,7 +701,7 @@ fn export_dialog(app: &mut FilmcraftApp, ctx: &egui::Context) {
                         let r = ui.checkbox(&mut c.on, "");
                         elems.push((format!("exportTemplate.control.{n}"), r.rect, c.name.clone()));
                         crate::widgets::accessible_name(
-                            ui.add(egui::TextEdit::singleline(&mut c.name).desired_width(220.0)),
+                            ui.add(egui::TextEdit::singleline(&mut c.name).align(egui::Align2::LEFT_CENTER).desired_width(220.0)),
                             format!("{} property name", c.param),
                         );
                         ui.label(egui::RichText::new(c.param.replace('_', " ")).weak());

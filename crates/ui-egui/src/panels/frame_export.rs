@@ -119,7 +119,10 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
         egui::Frame::NONE.inner_margin(14).show(ui, |ui| {
             egui::Grid::new("frame-export-settings").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
                 ui.label("Name:");
-                let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(300.0)), "Name");
+                let r = crate::widgets::accessible_name(
+                    ui.add(egui::TextEdit::singleline(&mut d.name).align(egui::Align2::LEFT_CENTER).desired_width(300.0)),
+                    "Name",
+                );
                 elems.push(("exportFrame.name".into(), r.rect, d.name.clone()));
                 ui.end_row();
                 ui.label("Format:");
@@ -159,7 +162,10 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 elems.push(("exportFrame.depth".into(), combo.response.rect, format!("{} Bit", d.depth)));
                 ui.end_row();
                 ui.label("Path:");
-                let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut d.folder).desired_width(300.0)), "Path");
+                let r = crate::widgets::accessible_name(
+                    ui.add(egui::TextEdit::singleline(&mut d.folder).align(egui::Align2::LEFT_CENTER).desired_width(300.0)),
+                    "Path",
+                );
                 elems.push(("exportFrame.path".into(), r.rect, d.folder.clone()));
                 ui.end_row();
             });

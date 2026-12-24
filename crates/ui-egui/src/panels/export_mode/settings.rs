@@ -138,7 +138,10 @@ pub(super) fn check(ui: &mut egui::Ui, reg: &mut Reg, id: &str, v: &mut bool, la
 }
 
 fn text(ui: &mut egui::Ui, reg: &mut Reg, id: &str, v: &mut String, hint: &str) {
-    let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(v).hint_text(hint).desired_width(f32::INFINITY)), hint);
+    let r = crate::widgets::accessible_name(
+        ui.add(egui::TextEdit::singleline(v).align(egui::Align2::LEFT_CENTER).hint_text(hint).desired_width(f32::INFINITY)),
+        hint,
+    );
     reg.add(id, r.rect, hint);
 }
 
@@ -149,7 +152,10 @@ fn text(ui: &mut egui::Ui, reg: &mut Reg, id: &str, v: &mut String, hint: &str) 
 pub(super) fn draft_text(ui: &mut egui::Ui, reg: &mut Reg, id: &str, stored: &str, hint: &str) -> Option<String> {
     let draft_id = egui::Id::unique(("export-draft", id));
     let mut v = ui.data(|m| m.get_temp::<String>(draft_id)).unwrap_or_else(|| stored.to_string());
-    let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut v).hint_text(hint).desired_width(f32::INFINITY)), hint);
+    let r = crate::widgets::accessible_name(
+        ui.add(egui::TextEdit::singleline(&mut v).align(egui::Align2::LEFT_CENTER).hint_text(hint).desired_width(f32::INFINITY)),
+        hint,
+    );
     reg.add(id, r.rect, hint);
     if r.has_focus() {
         ui.data_mut(|m| m.insert_temp(draft_id, v.clone()));

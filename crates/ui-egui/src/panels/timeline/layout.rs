@@ -135,6 +135,14 @@ pub(crate) fn reveal_playhead(app: &mut FilmcraftApp, ctx: &egui::Context) {
     }
 }
 
+/// Show `start..end` seconds with a little room on each side.
+pub fn zoom_to(v: &mut TimelineView, start: f64, end: f64, width: f32, sequence_seconds: f64) {
+    let span = (end - start).max(1e-3) * 1.16;
+    v.target_pps = (f64::from(width.max(1.0)) / span).clamp(min_pps(sequence_seconds, width), 24_000.0);
+    v.target_scroll = ((start + end) / 2.0 - f64::from(width) / v.target_pps / 2.0).max(0.0);
+    v.fit_pending = false;
+}
+
 /// Zoom about a time (keeps it under the same screen x).
 pub fn zoom_about(v: &mut TimelineView, factor: f64, anchor_secs: f64, width: f32, sequence_seconds: f64) {
     let old = v.target_pps;

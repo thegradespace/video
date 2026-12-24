@@ -116,7 +116,10 @@ pub fn show_dialog(app: &mut FilmcraftApp, ctx: &egui::Context) {
             if pre != "sync" {
                 ui.horizontal(|ui| {
                     ui.label(if pre == "merge" { tl!("Clip Name:") } else { tl!("Sequence Name:") });
-                    let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(300.0)), "Sequence Name");
+                    let r = crate::widgets::accessible_name(
+                        ui.add(egui::TextEdit::singleline(&mut d.name).align(egui::Align2::LEFT_CENTER).desired_width(300.0)),
+                        "Sequence Name",
+                    );
                     push(&mut elems, format!("{pre}.name"), &r, "name");
                 });
                 ui.label(RichText::new(tlf!("{n} clip(s): {names}", n = names.len(), names = names.join(", "))).weak().small());
@@ -144,7 +147,10 @@ pub fn show_dialog(app: &mut FilmcraftApp, ctx: &egui::Context) {
                                 let r = crate::widgets::accessible_name(
                                     ui.add_enabled(
                                         d.method == "marker",
-                                        egui::TextEdit::singleline(&mut d.marker).hint_text(tl!("first marker")).desired_width(140.0),
+                                        egui::TextEdit::singleline(&mut d.marker)
+                                            .align(egui::Align2::LEFT_CENTER)
+                                            .hint_text(tl!("first marker"))
+                                            .desired_width(140.0),
                                     ),
                                     "first marker",
                                 );
@@ -165,7 +171,9 @@ pub fn show_dialog(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     ui.horizontal(|ui| {
                         ui.label(tl!("Reference track:"));
                         let r = crate::widgets::accessible_name(
-                            ui.add(egui::TextEdit::singleline(&mut d.track).hint_text(tl!("lowest (V1…)")).desired_width(90.0)),
+                            ui.add(
+                                egui::TextEdit::singleline(&mut d.track).align(egui::Align2::LEFT_CENTER).hint_text(tl!("lowest (V1…)")).desired_width(90.0),
+                            ),
                             "Reference track",
                         );
                         push(&mut elems, "sync.track", &r, "reference track");
@@ -488,7 +496,7 @@ pub fn show_edit_cameras(app: &mut FilmcraftApp, ctx: &egui::Context) {
                         elems.push((format!("editCameras.thumb.{a}"), tr, format!("Camera {}", a + 1)));
                         ui.label(format!("{}", a + 1));
                         let r = crate::widgets::accessible_name(
-                            ui.add(egui::TextEdit::singleline(&mut d.names[a]).desired_width(180.0)),
+                            ui.add(egui::TextEdit::singleline(&mut d.names[a]).align(egui::Align2::LEFT_CENTER).desired_width(180.0)),
                             format!("Camera {}", a + 1),
                         );
                         push(&mut elems, format!("editCameras.name.{a}"), &r, "Camera name");

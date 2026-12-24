@@ -212,8 +212,7 @@ pub fn run(net: &dyn Transport, request: &Request, key: &Secret, dir: &Path, con
     let headers = if provider == Provider::Fal { &headers[..] } else { &headers[..1] };
     let post = |url: &str, body: &Value| {
         control.set("Sending");
-        net.post(url, headers, body.to_string().as_bytes(), if provider == Provider::ElevenLabs { MEDIA } else { ANSWER })
-            .map_err(|e| unsure(provider, &e))
+        net.post(url, headers, body.to_string().as_bytes(), if provider == Provider::ElevenLabs { MEDIA } else { ANSWER }).map_err(|e| unsure(provider, &e))
     };
     let name = request.file_stem();
     let ticket = match request {

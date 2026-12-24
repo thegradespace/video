@@ -116,6 +116,10 @@ pub(super) fn header(
                 });
             }
         });
+        let rows = doc.and_then(|doc| take_by_id(doc, app.ui.script.selected_take).map(|take| selected_take_lines(doc, &app.ui.script, take)));
+        if paint.clicked() && rows.is_none_or(|rows| rows.is_empty()) {
+            app.ui.status = tl!("Select rows of a candle first; right-click to pick the color").into();
+        }
         if paint.clicked()
             && let Some(doc) = doc
             && let Some(take) = take_by_id(doc, app.ui.script.selected_take)
@@ -237,7 +241,8 @@ pub(super) fn header(
     let mut search = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(rect.left() + 8.0, search_top), rect.max - vec2(8.0, 0.0))));
     let search = search.horizontal_wrapped(|ui| {
         ui.label(tl!("Find in Script"));
-        let response = ui.add(egui::TextEdit::singleline(&mut app.ui.script.search).hint_text(tl!("Search text")).desired_width(140.0));
+        let response =
+            ui.add(egui::TextEdit::singleline(&mut app.ui.script.search).align(egui::Align2::LEFT_CENTER).hint_text(tl!("Search text")).desired_width(140.0));
         app.auto.add_response("script.search", &response, "Find in Script");
         if let Some(doc) = doc {
             let query_changed =

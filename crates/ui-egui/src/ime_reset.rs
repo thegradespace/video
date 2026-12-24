@@ -469,7 +469,7 @@ mod tests {
         let mut stock = ctx.run_ui(egui::RawInput::default(), |ui| {
             state.begin_pass(ui.ctx());
             ui.memory_mut(|memory| memory.request_focus(stock_id));
-            ui.add(egui::TextEdit::singleline(&mut text).id(stock_id));
+            ui.add(egui::TextEdit::singleline(&mut text).align(egui::Align2::LEFT_CENTER).id(stock_id));
             // Destination changes on an ineligible route cannot allocate a replacement.
             state.interrupt(destination.target, Some(Destination { caret: 0, anchor: 0, ..destination }));
             state.sync(ui.ctx(), destination);

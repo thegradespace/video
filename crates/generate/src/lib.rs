@@ -206,7 +206,9 @@ impl Overlay {
     /// The whole description. Black and a still camera are what make it fit over a clip.
     pub(crate) fn prompt(self, words: &str) -> String {
         let what = [self.picture(), words.trim().trim_end_matches('.')].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
-        format!("{what}. Isolated on a pure solid black background, nothing else in the picture, no ground, no people, no text. Locked-off camera, visual effects overlay footage.")
+        format!(
+            "{what}. Isolated on a pure solid black background, nothing else in the picture, no ground, no people, no text. Locked-off camera, visual effects overlay footage."
+        )
     }
 }
 

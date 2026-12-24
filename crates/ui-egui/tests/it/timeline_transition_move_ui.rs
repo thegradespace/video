@@ -231,6 +231,9 @@ fn dragging_one_side_to_another_track_drops_the_transition() {
 #[test]
 fn dragging_a_clip_to_another_track_carries_its_fade_in_the_preview() {
     let mut h = harness(true);
+    // the drag needs both video rows whole
+    h.state_mut().workspaces.view.edit_bar = Some(filmcraft_ui_egui::dock::EditBar::Hidden);
+    step(&mut h);
     let q0 = h.state().session.active_sequence().unwrap().clone();
     // a clip far to the right on V2 marks that track's row
     let (v2, rate) = (q0.video_tracks[1].id, h.state().session.sequence_rate());

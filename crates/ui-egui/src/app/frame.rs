@@ -67,7 +67,16 @@ impl FilmcraftApp {
         let status_h = if self.ui.show_status_bar { 20.0 } else { 0.0 };
         let body = egui::Rect::from_min_max(egui::pos2(full.min.x + 1.0, header.max.y + 1.0), egui::pos2(full.max.x - 1.0, full.max.y - status_h - 2.0));
         match self.ui.mode {
-            state::Mode::Edit => self.dock_area(ui, body),
+            state::Mode::Edit => {
+                let mut dock = body;
+                // a narrow window keeps its room for the panels
+                if self.workspaces.view.side_menu_shown() && body.width() > 700.0 {
+                    let menu = egui::Rect::from_min_max(body.min, egui::pos2(body.min.x + panels::side_menu::WIDTH, body.max.y));
+                    dock.min.x = menu.max.x;
+                    panels::side_menu::show(self, ui, menu);
+                }
+                self.dock_area(ui, dock);
+            }
             state::Mode::Import => panels::import_mode::show(self, ui, body),
             state::Mode::Export => panels::export_mode::show(self, ui, body),
         }

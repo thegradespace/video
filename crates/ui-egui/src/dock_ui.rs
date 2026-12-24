@@ -99,13 +99,18 @@ const PANEL_COMMANDS: [&str; 9] = [
 #[derive(Clone, Debug, Default, PartialEq, craft_ui::contract::PlainData)]
 pub(crate) struct FilmSpecs {
     timeline_title: Option<String>,
+    /// The panels whose tab strip has no room for whole names, with the name each tab shows instead.
+    fitted: Vec<(PanelKind, String)>,
 }
 
 impl PanelSpecs<PanelKind> for FilmSpecs {
     fn spec(&self, panel: &PanelKind) -> PanelSpec {
         let title = match (panel, &self.timeline_title) {
             (PanelKind::Timeline, Some(title)) => title.clone(),
-            _ => crate::i18n::t(panel.title()).to_string(),
+            _ => match self.fitted.iter().find(|(fitted, _)| fitted == panel) {
+                Some((_, name)) => name.clone(),
+                None => crate::i18n::t(panel.title()).to_string(),
+            },
         };
         // The video viewers float as document windows, say on a second display; the other panels
         // are tool windows.
@@ -383,6 +388,60 @@ impl FilmcraftApp {
             || ctx.memory(|memory| memory.top_modal_layer().is_some())
     }
 
+    /// The tab names that make room: a strip too narrow for its panels' names (from the widths of the last pass)
+    /// uses the short ones, and where those don't fit either the tabs behind the front one end in "…". The strip
+    /// itself would cut them off in the middle of a letter.
+    fn fitted_titles(&self, ui: &egui::Ui) -> Vec<(PanelKind, String)> {
+        /// What a tab takes beside its name, and what the strip keeps for its drag band and ≡ button.
+        const TAB: f32 = 21.0;
+        const ENDS: f32 = MENU_W + 34.0;
+        let bodies = ui.data(|data| data.get_temp::<Vec<(PanelKind, Rect, egui::LayerId)>>(bodies_id())).unwrap_or_default();
+        let width = |name: &str| ui.painter().layout_no_wrap(name.to_owned(), Tokens::ui(13.0), egui::Color32::WHITE).size().x + TAB;
+        let mut out = Vec::new();
+        for (front, body, _) in &bodies {
+            // the Timeline's strip holds its sequences too
+            let Some(group) = tab_group(&self.ui.dock, *front).filter(|group| !group.contains(&PanelKind::Timeline)) else { continue };
+            let room = body.width() - ENDS;
+            let whole: f32 = group.iter().map(|p| width(crate::i18n::t(p.title()))).sum();
+            if whole <= room {
+                continue;
+            }
+            let short: Vec<(PanelKind, String, f32)> = group
+                .iter()
+                .map(|p| {
+                    let name = crate::i18n::t(p.short_title()).to_string();
+                    let w = width(&name);
+                    (*p, name, w)
+                })
+                .collect();
+            let mut each = f32::INFINITY;
+            if short.iter().map(|(.., w)| w).sum::<f32>() > room {
+                // the widest the other tabs may be: the strip shrinks them evenly, widest first
+                let mut left = room - short.iter().find(|(p, ..)| p == front).map_or(0.0, |(.., w)| *w);
+                let mut widths: Vec<f32> = short.iter().filter(|(p, ..)| p != front).map(|(.., w)| *w).collect();
+                widths.sort_by(f32::total_cmp);
+                for (i, w) in widths.iter().enumerate() {
+                    let share = left / (widths.len() - i) as f32;
+                    if *w > share {
+                        each = share;
+                        break;
+                    }
+                    left -= w;
+                }
+            }
+            for (panel, mut name, w) in short {
+                if panel != *front && w > each {
+                    while name.chars().count() > 2 && width(&format!("{name}…")) > each {
+                        name.pop();
+                    }
+                    name = format!("{}…", name.trim_end());
+                }
+                out.push((panel, name));
+            }
+        }
+        out
+    }
+
     pub(crate) fn dock_area(&mut self, ui: &mut egui::Ui, body: Rect) {
         let t = self.tokens;
         let ctx = ui.ctx().clone();
@@ -406,6 +465,10 @@ impl FilmcraftApp {
         let timeline_title = seqs.open.is_empty().then(|| seqs.label());
         if self.dock_specs.timeline_title != timeline_title {
             self.dock_specs.edit(|specs| specs.timeline_title = timeline_title);
+        }
+        let fitted = self.fitted_titles(ui);
+        if self.dock_specs.fitted != fitted {
+            self.dock_specs.edit(|specs| specs.fitted = fitted);
         }
         self.sync_live();
         // The app moved its panel focus itself since the last pass (Source after `source.open`, a

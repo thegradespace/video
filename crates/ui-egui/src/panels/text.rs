@@ -235,6 +235,7 @@ fn captions(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             let resp = crate::widgets::accessible_name(
                                 ui.add(
                                     egui::TextEdit::singleline(&mut buf)
+                                        .align(egui::Align2::LEFT_CENTER)
                                         .id(key.with("te"))
                                         .desired_width(88.0)
                                         .font(Tokens::mono(11.0))
@@ -522,7 +523,7 @@ pub fn caption_properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect)
             let key = egui::Id::unique(("props-cap-tc", c.id.0, edge));
             let mut buf = ui.data(|d| d.get_temp::<String>(key)).unwrap_or_else(|| tc(val));
             let resp = crate::widgets::accessible_name(
-                ui.add(egui::TextEdit::singleline(&mut buf).id(key.with("te")).desired_width(100.0).font(Tokens::mono(11.5))),
+                ui.add(egui::TextEdit::singleline(&mut buf).align(egui::Align2::LEFT_CENTER).id(key.with("te")).desired_width(100.0).font(Tokens::mono(11.5))),
                 if edge == "in" { "In" } else { "Out" },
             );
             app.auto.add(&format!("properties.caption.{edge}"), resp.rect, &tc(val));

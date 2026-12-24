@@ -14,6 +14,8 @@ pub mod events;
 pub mod export_mode;
 pub mod file_dialogs;
 pub mod frame_export;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod generate;
 pub mod graphics;
 pub mod graphics_templates;
 pub mod import_mode;
@@ -45,6 +47,7 @@ pub mod script;
 pub mod sequence_settings;
 pub mod settings;
 pub mod shortcuts_dialog;
+pub mod side_menu;
 pub mod slip_monitor;
 pub mod text;
 pub mod timecode;
@@ -57,8 +60,6 @@ pub mod tools;
 pub mod transform_handles;
 pub mod transition_controls;
 pub mod trim_monitor;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod generate;
 pub mod tts;
 pub mod voiceover;
 pub mod workspaces;

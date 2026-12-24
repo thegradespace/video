@@ -331,7 +331,7 @@ fn text(ui: &mut egui::Ui, elems: &mut Elems, pre: &str, p: &mut Value, key: &st
     ui.horizontal(|ui| {
         ui.label(label);
         let mut v = p.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
-        let r = ui.add(egui::TextEdit::singleline(&mut v).desired_width(width));
+        let r = ui.add(egui::TextEdit::singleline(&mut v).align(egui::Align2::LEFT_CENTER).desired_width(width));
         push(elems, format!("{pre}.{key}"), &r, label);
         if r.changed() {
             p[key] = json!(v);
@@ -462,7 +462,10 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 ui.horizontal(|ui| {
                     ui.label(tl!("Name:"));
                     let id = egui::Id::unique("nest-name");
-                    let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut v).desired_width(240.0).id(id)), tl!("Name:"));
+                    let r = crate::widgets::accessible_name(
+                        ui.add(egui::TextEdit::singleline(&mut v).align(egui::Align2::LEFT_CENTER).desired_width(240.0).id(id)),
+                        tl!("Name:"),
+                    );
                     push(&mut elems, format!("{pre}.name"), &r, "Name:");
                     if r.changed() {
                         p["name"] = json!(v);
@@ -483,7 +486,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 ui.horizontal(|ui| {
                     ui.label(tl!("Name:"));
                     let id = egui::Id::unique("rename-name");
-                    let r = ui.add(egui::TextEdit::singleline(&mut v).desired_width(240.0).id(id));
+                    let r = ui.add(egui::TextEdit::singleline(&mut v).align(egui::Align2::LEFT_CENTER).desired_width(240.0).id(id));
                     push(&mut elems, format!("{pre}.name"), &r, "Name:");
                     if r.changed() {
                         p["name"] = json!(v);

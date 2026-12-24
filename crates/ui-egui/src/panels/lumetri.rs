@@ -37,10 +37,28 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     };
     let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(12.0, 6.0))).id_salt("lumetri2"));
     let Some(idx) = it.effects.iter().position(|e| e.effect == "lumetri") else {
-        bui.add_space(8.0);
-        bui.label(egui::RichText::new(tlf!("Master · {name}", name = it.name)).color(t.text_dim));
-        bui.add_space(8.0);
-        if bui.button(tl!("Add Color Grading to clip")).clicked() {
+        bui.vertical_centered(|ui| {
+            ui.add_space((rect.height() * 0.28).min(180.0));
+            let (icon, _) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::hover());
+            crate::icons::paint(ui.painter(), icon, crate::icons::Icon::Palette, t.text_dim);
+            ui.add_space(6.0);
+            ui.add(egui::Label::new(egui::RichText::new(&it.name).font(Tokens::semibold(14.0)).color(t.text)).truncate());
+            ui.label(
+                egui::RichText::new(tl!("Wheels, curves and sliders for this clip's colour. Nothing changes until you move one.")).size(12.0).color(t.text_dim),
+            );
+            ui.add_space(8.0);
+        });
+        let add = bui
+            .vertical_centered(|ui| {
+                ui.add(
+                    egui::Button::new(egui::RichText::new(tl!("Add Color Grading to clip")).font(Tokens::semibold(13.0)).color(egui::Color32::WHITE))
+                        .fill(t.accent)
+                        .min_size(vec2(200.0, 30.0)),
+                )
+            })
+            .inner;
+        app.auto.add("lumetri.add", add.rect, "Add Color Grading to clip");
+        if add.clicked() {
             let _ = app.session.execute("effects.apply", json!({"clips": [clip.0], "effect": "lumetri"}));
         }
         return;
@@ -734,7 +752,10 @@ fn match_controls(ui: &mut egui::Ui, app: &mut FilmcraftApp, out: &mut Vec<(&'st
     }
     ui.horizontal(|ui| {
         ui.add_sized(vec2(110.0, 20.0), egui::Label::new(egui::RichText::new(tl!("Reference")).color(t.text_dim)));
-        let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut tc).desired_width(96.0)), "Reference timecode");
+        let r = crate::widgets::accessible_name(
+            ui.add(egui::TextEdit::singleline(&mut tc).align(egui::Align2::LEFT_CENTER).desired_width(96.0)),
+            "Reference timecode",
+        );
         app.auto.add("lumetri.match.reference", r.rect, "Reference timecode");
         crate::widgets::select_all_on_focus(ui, &r, &tc);
     });

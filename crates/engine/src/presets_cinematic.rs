@@ -86,7 +86,8 @@ fn look(name: &str, description: &str, grade: &[(&str, ParamValue)], grain: f64)
 
 pub(crate) fn builtins() -> Vec<EffectPreset> {
     let f = ParamValue::Float;
-    let camera = |name: &str, description: &str, e: EffectInstance| preset(&format!("{CAMERA}{SEPARATOR}{name}"), description, KeyframeMode::Scale, 10.0, vec![e]);
+    let camera =
+        |name: &str, description: &str, e: EffectInstance| preset(&format!("{CAMERA}{SEPARATOR}{name}"), description, KeyframeMode::Scale, 10.0, vec![e]);
     let mut faces = effect("transform", &[("anchor", at(0.0, -0.16)), ("position", at(0.0, -0.16))]);
     animate(&mut faces, "scale_height", vec![kf(0.0, f(100.0)), kf(10.0, f(114.0))]);
     let mut roll = travel((108.0, 0.0, 0.0), (108.0, 0.0, 0.0));
@@ -104,7 +105,13 @@ pub(crate) fn builtins() -> Vec<EffectPreset> {
         camera("Tilt down", "The camera looks from the top to the bottom", travel((115.0, 0.0, 0.06), (115.0, 0.0, -0.06))),
         camera("Drift", "A slow diagonal move with a small push in", travel((108.0, 0.025, 0.02), (114.0, -0.025, -0.02))),
         camera("Slow roll", "The horizon turns by two degrees", roll),
-        preset(&format!("{CAMERA}{SEPARATOR}Handheld"), "Small, slow movements as if the camera were held", KeyframeMode::AnchorToIn, HANDHELD_SECS as f64, vec![handheld()]),
+        preset(
+            &format!("{CAMERA}{SEPARATOR}Handheld"),
+            "Small, slow movements as if the camera were held",
+            KeyframeMode::AnchorToIn,
+            HANDHELD_SECS as f64,
+            vec![handheld()],
+        ),
         look(
             "Warm story",
             "Warm highlights, cool shadows, fine grain and a soft vignette",
@@ -121,19 +128,41 @@ pub(crate) fn builtins() -> Vec<EffectPreset> {
         look(
             "Golden hour",
             "Low sun: golden light with open shadows",
-            &[("temperature", f(24.0)), ("shadows", f(12.0)), ("contrast", f(8.0)), ("creative_sat", f(108.0)), ("vignette_amount", f(-0.7)), ("vignette_feather", f(85.0))],
+            &[
+                ("temperature", f(24.0)),
+                ("shadows", f(12.0)),
+                ("contrast", f(8.0)),
+                ("creative_sat", f(108.0)),
+                ("vignette_amount", f(-0.7)),
+                ("vignette_feather", f(85.0)),
+            ],
             3.0,
         ),
         look(
             "Soft memory",
             "Faded blacks, gentle contrast and calm colour, as in an old print",
-            &[("temperature", f(8.0)), ("contrast", f(-12.0)), ("faded_film", f(35.0)), ("creative_sat", f(82.0)), ("vignette_amount", f(-0.6)), ("vignette_feather", f(90.0))],
+            &[
+                ("temperature", f(8.0)),
+                ("contrast", f(-12.0)),
+                ("faded_film", f(35.0)),
+                ("creative_sat", f(82.0)),
+                ("vignette_amount", f(-0.6)),
+                ("vignette_feather", f(90.0)),
+            ],
             6.0,
         ),
         look(
             "Cool evening",
             "Blue shadows and quieter colour",
-            &[("temperature", f(-18.0)), ("exposure", f(-0.2)), ("contrast", f(14.0)), ("creative_sat", f(88.0)), ("shadow_tint", colour(0.44, 0.48, 0.58)), ("vignette_amount", f(-1.2)), ("vignette_feather", f(80.0))],
+            &[
+                ("temperature", f(-18.0)),
+                ("exposure", f(-0.2)),
+                ("contrast", f(14.0)),
+                ("creative_sat", f(88.0)),
+                ("shadow_tint", colour(0.44, 0.48, 0.58)),
+                ("vignette_amount", f(-1.2)),
+                ("vignette_feather", f(80.0)),
+            ],
             4.0,
         ),
         look(

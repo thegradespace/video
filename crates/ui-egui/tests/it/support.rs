@@ -70,6 +70,15 @@ pub fn launch(session: Session, b: HarnessBuilder<FilmcraftApp>) -> (AppHarness,
     (build(b, FilmcraftApp::new(session).with_control(rx)), tx)
 }
 
+/// `d` without the side menu and the editing bar.
+pub fn plain<D: Drive>(mut d: D) -> D {
+    let view = &mut d.app().workspaces.view;
+    view.side_menu = Some(false);
+    view.edit_bar = Some(filmcraft_ui_egui::dock::EditBar::Hidden);
+    d.frames(4);
+    d
+}
+
 /// Run the first frames (theme and fonts installed) of a freshly built driver.
 pub fn start<D: Drive>(mut d: D) -> D {
     d.frames(4);
@@ -501,6 +510,12 @@ pub trait Launch: Drive + Sized {
     /// The demo project in the usual window ([`builder`]).
     fn demo() -> Self {
         Self::open(demo_session(), builder())
+    }
+
+    /// [`demo`](Self::demo) without the side menu and the editing bar, for tests that need the Timeline's or a
+    /// panel's room rather than those.
+    fn demo_plain() -> Self {
+        plain(Self::demo())
     }
 
     /// The demo project with snapping off, so drags land where the pointer goes; frames 1/60 s

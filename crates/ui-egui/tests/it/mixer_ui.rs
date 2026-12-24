@@ -7,7 +7,7 @@
 
 use std::sync::mpsc::channel;
 
-use crate::support::{Drive, build, builder, demo_session, driver, start, with_snapshots};
+use crate::support::{Drive, build, builder, demo_session, driver, plain, start, with_snapshots};
 use filmcraft_ui_egui::FilmcraftApp;
 use serde_json::{Value, json};
 
@@ -209,7 +209,7 @@ fn clip_strip_spans(d: &mut Driver, n: usize) -> Vec<Option<[f32; 2]>> {
 /// panel, and below the narrowest usable strip it scrolls: no track is ever out of reach.
 #[test]
 fn clip_mixer_strips_narrow_to_fit_the_panel() {
-    let mut d = Driver::demo();
+    let mut d = plain(Driver::demo());
     d.ok("ui.panel.show", json!({"panel": "AudioClipMixer"}));
     d.frames(3);
     let panel = d.element("panel.AudioClipMixer").expect("clip mixer panel");

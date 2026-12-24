@@ -352,7 +352,9 @@ fn fill(request: &mut Request, film: ClipFilm, control: &Control) -> Result<(), 
         control.set(&format!("Preparing the clip, {:.0}%", part * 100.0));
         !control.stopped()
     };
-    film.write(&path, limits, &watch).map_err(|e| if control.stopped() { "Stopped. Nothing was sent.".to_owned() } else { format!("The clip could not be prepared: {e}. Nothing was sent.") })?;
+    film.write(&path, limits, &watch).map_err(|e| {
+        if control.stopped() { "Stopped. Nothing was sent.".to_owned() } else { format!("The clip could not be prepared: {e}. Nothing was sent.") }
+    })?;
     clip.bytes = std::fs::read(&path).map_err(|e| format!("The clip could not be prepared: {e}. Nothing was sent."))?;
     Ok(())
 }
@@ -518,7 +520,10 @@ pub(crate) fn take_in(app: &mut FilmcraftApp, files: &[PathBuf], place: Goal) ->
         Spot::At(time) => time,
         Spot::With(clip, fit) => {
             return match clip_generate::land(&mut app.session, ItemId(item), clip, fit) {
-                Ok((_, true)) => (true, format!("{} Another clip follows directly, so the new part is on a track above it: move that clip along, or trim one of them.", kept())),
+                Ok((_, true)) => (
+                    true,
+                    format!("{} Another clip follows directly, so the new part is on a track above it: move that clip along, or trim one of them.", kept()),
+                ),
                 Ok(_) => (true, format!("{} It is on the timeline.", kept())),
                 Err(e) => (true, format!("{} It is in the Project panel, but could not be put on the timeline: {e}", kept())),
             };
@@ -541,7 +546,14 @@ fn choose(d: &mut MapUi, place: Place) {
 }
 
 /// The Clip tab's fields.
-fn clip_fields(d: &mut GenerateUi, target: Option<&(String, f64)>, ui: &mut egui::Ui, t: &Tokens, w: f32, seen: &mut dyn FnMut(&egui::Ui, &str, &egui::Response, &str)) {
+fn clip_fields(
+    d: &mut GenerateUi,
+    target: Option<&(String, f64)>,
+    ui: &mut egui::Ui,
+    t: &Tokens,
+    w: f32,
+    seen: &mut dyn FnMut(&egui::Ui, &str, &egui::Response, &str),
+) {
     heading(ui, t, tl!("The selected clip"));
     match target {
         Some((name, seconds)) => {
@@ -606,8 +618,11 @@ fn map_fields(d: &mut MapUi, ui: &mut egui::Ui, t: &Tokens, w: f32, seen: &mut d
     let mut action = None;
     heading(ui, t, tl!("Where"));
     ui.horizontal(|ui| {
-        let edit =
-            egui::TextEdit::singleline(&mut d.search).hint_text(tl!("Address, postcode or map link")).desired_width((w - 70.0).max(90.0)).char_limit(2000);
+        let edit = egui::TextEdit::singleline(&mut d.search)
+            .align(egui::Align2::LEFT_CENTER)
+            .hint_text(tl!("Address, postcode or map link"))
+            .desired_width((w - 70.0).max(90.0))
+            .char_limit(2000);
         let r = crate::widgets::accessible_name(ui.add(edit), tl!("Where"));
         seen(ui, "map.search", &r, "Where");
         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -640,7 +655,13 @@ fn map_fields(d: &mut MapUi, ui: &mut egui::Ui, t: &Tokens, w: f32, seen: &mut d
         choose(d, place);
     }
     heading(ui, t, tl!("Name on the map"));
-    let r = ui.add(egui::TextEdit::singleline(&mut d.title).hint_text(tl!("Leave empty for the pin alone")).desired_width(w).char_limit(80));
+    let r = ui.add(
+        egui::TextEdit::singleline(&mut d.title)
+            .align(egui::Align2::LEFT_CENTER)
+            .hint_text(tl!("Leave empty for the pin alone"))
+            .desired_width(w)
+            .char_limit(80),
+    );
     let r = crate::widgets::accessible_name(r, tl!("Name on the map"));
     seen(ui, "map.title", &r, "Name on the map");
     heading(ui, t, tl!("Start from"));
@@ -722,85 +743,92 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             } else if d.kind == Kind::Map {
                 action = map_fields(&mut d.map, ui, &t, w, &mut seen);
             } else {
-            let (title, hint) = match d.kind {
-                Kind::Video => (tl!("Describe the shot"), tl!("For example: slow push in, soft morning light, leaves moving gently")),
-                Kind::Music => (tl!("Describe the music"), tl!("For example: warm piano and strings, hopeful, builds slowly")),
-                Kind::Sound => (tl!("Describe the sound"), tl!("For example: light rain on a window")),
-                Kind::Voice | Kind::Clip | Kind::Map => (tl!("What the voice says"), tl!("Type or paste the words")),
-            };
-            if d.kind == Kind::Video {
-                heading(ui, &t, tl!("Start from"));
-                let r = ui.radio_value(&mut d.from_frame, true, tl!("The frame in the Program monitor"));
-                seen(ui, "source.frame", &r, "The frame in the Program monitor");
-                let r = ui.radio_value(&mut d.from_frame, false, tl!("Words only"));
-                seen(ui, "source.words", &r, "Words only");
-                if d.from_frame {
-                    note(ui, &t, tl!("Faces can change in a generated shot. For photos of people, a camera move from Effects, under Presets, keeps them as they are."));
+                let (title, hint) = match d.kind {
+                    Kind::Video => (tl!("Describe the shot"), tl!("For example: slow push in, soft morning light, leaves moving gently")),
+                    Kind::Music => (tl!("Describe the music"), tl!("For example: warm piano and strings, hopeful, builds slowly")),
+                    Kind::Sound => (tl!("Describe the sound"), tl!("For example: light rain on a window")),
+                    Kind::Voice | Kind::Clip | Kind::Map => (tl!("What the voice says"), tl!("Type or paste the words")),
+                };
+                if d.kind == Kind::Video {
+                    heading(ui, &t, tl!("Start from"));
+                    let r = ui.radio_value(&mut d.from_frame, true, tl!("The frame in the Program monitor"));
+                    seen(ui, "source.frame", &r, "The frame in the Program monitor");
+                    let r = ui.radio_value(&mut d.from_frame, false, tl!("Words only"));
+                    seen(ui, "source.words", &r, "Words only");
+                    if d.from_frame {
+                        note(
+                            ui,
+                            &t,
+                            tl!(
+                                "Faces can change in a generated shot. For photos of people, a camera move from Effects, under Presets, keeps them as they are."
+                            ),
+                        );
+                    }
                 }
-            }
-            heading(ui, &t, title);
-            let text = match d.kind {
-                Kind::Video => &mut d.video,
-                Kind::Music => &mut d.music,
-                Kind::Sound => &mut d.sound,
-                Kind::Voice | Kind::Clip | Kind::Map => &mut d.voice,
-            };
-            let rows = if d.kind == Kind::Voice { 7 } else { 4 };
-            let r = ui.add(egui::TextEdit::multiline(text).hint_text(hint).desired_width(w).desired_rows(rows).char_limit(5000));
-            let r = crate::widgets::accessible_name(r, title);
-            seen(ui, "text", &r, title);
-            match d.kind {
-                Kind::Video => length(&mut d.long, ui, &t, &mut seen),
-                Kind::Music => {
-                    heading(ui, &t, tl!("Title"));
-                    let r = ui.add(egui::TextEdit::singleline(&mut d.title).desired_width(w).char_limit(80));
-                    let r = crate::widgets::accessible_name(r, tl!("Title"));
-                    seen(ui, "title", &r, "Title");
-                    heading(ui, &t, tl!("Length"));
-                    ui.horizontal(|ui| {
-                        let r = ui.add(crate::widgets::number_drag(&mut d.music_seconds).range(10..=360).suffix(" s"));
-                        seen(ui, "length", &r, "Length");
-                        if let Some(film) = film {
-                            let r = ui.button(tl!("Use the film's length"));
-                            seen(ui, "filmLength", &r, "Use the film's length");
-                            if r.clicked() {
-                                d.music_seconds = film;
-                            }
-                        }
-                    });
-                    note(ui, &t, tl!("Music without singing. It usually comes in two takes."));
-                }
-                Kind::Sound => {
-                    heading(ui, &t, tl!("Length"));
-                    let r = ui.add(crate::widgets::number_drag(&mut d.sound_seconds).range(0.5..=30.0).speed(0.1).fixed_decimals(1).suffix(" s"));
-                    seen(ui, "length", &r, "Length");
-                }
-                Kind::Clip | Kind::Map => {}
-                Kind::Voice => {
-                    heading(ui, &t, tl!("Voice"));
-                    if d.voices.is_empty() {
-                        if !d.voice_name.is_empty() {
-                            note(ui, &t, &d.voice_name);
-                        }
-                        let r = ui.button(tl!("Show my ElevenLabs voices"));
-                        seen(ui, "loadVoices", &r, "Show my ElevenLabs voices");
-                        if r.clicked() {
-                            action = Some(Action::LoadVoices);
-                        }
-                    } else {
-                        let shown = if d.voice_name.is_empty() { tl!("Choose a voice") } else { &d.voice_name }.to_owned();
-                        let cb = crate::legacy_dropdown::Dropdown::from_id_salt("generate-voice").selected_text(shown).width(w.min(300.0)).show_ui(ui, |ui| {
-                            for v in &d.voices {
-                                if ui.selectable_label(d.voice_id == v.id, &v.name).clicked() {
-                                    d.voice_id.clone_from(&v.id);
-                                    d.voice_name.clone_from(&v.name);
+                heading(ui, &t, title);
+                let text = match d.kind {
+                    Kind::Video => &mut d.video,
+                    Kind::Music => &mut d.music,
+                    Kind::Sound => &mut d.sound,
+                    Kind::Voice | Kind::Clip | Kind::Map => &mut d.voice,
+                };
+                let rows = if d.kind == Kind::Voice { 7 } else { 4 };
+                let r = ui.add(egui::TextEdit::multiline(text).hint_text(hint).desired_width(w).desired_rows(rows).char_limit(5000));
+                let r = crate::widgets::accessible_name(r, title);
+                seen(ui, "text", &r, title);
+                match d.kind {
+                    Kind::Video => length(&mut d.long, ui, &t, &mut seen),
+                    Kind::Music => {
+                        heading(ui, &t, tl!("Title"));
+                        let r = ui.add(egui::TextEdit::singleline(&mut d.title).align(egui::Align2::LEFT_CENTER).desired_width(w).char_limit(80));
+                        let r = crate::widgets::accessible_name(r, tl!("Title"));
+                        seen(ui, "title", &r, "Title");
+                        heading(ui, &t, tl!("Length"));
+                        ui.horizontal(|ui| {
+                            let r = ui.add(crate::widgets::number_drag(&mut d.music_seconds).range(10..=360).suffix(" s"));
+                            seen(ui, "length", &r, "Length");
+                            if let Some(film) = film {
+                                let r = ui.button(tl!("Use the film's length"));
+                                seen(ui, "filmLength", &r, "Use the film's length");
+                                if r.clicked() {
+                                    d.music_seconds = film;
                                 }
                             }
                         });
-                        seen(ui, "voice", &cb.response, "Voice");
+                        note(ui, &t, tl!("Music without singing. It usually comes in two takes."));
+                    }
+                    Kind::Sound => {
+                        heading(ui, &t, tl!("Length"));
+                        let r = ui.add(crate::widgets::number_drag(&mut d.sound_seconds).range(0.5..=30.0).speed(0.1).fixed_decimals(1).suffix(" s"));
+                        seen(ui, "length", &r, "Length");
+                    }
+                    Kind::Clip | Kind::Map => {}
+                    Kind::Voice => {
+                        heading(ui, &t, tl!("Voice"));
+                        if d.voices.is_empty() {
+                            if !d.voice_name.is_empty() {
+                                note(ui, &t, &d.voice_name);
+                            }
+                            let r = ui.button(tl!("Show my ElevenLabs voices"));
+                            seen(ui, "loadVoices", &r, "Show my ElevenLabs voices");
+                            if r.clicked() {
+                                action = Some(Action::LoadVoices);
+                            }
+                        } else {
+                            let shown = if d.voice_name.is_empty() { tl!("Choose a voice") } else { &d.voice_name }.to_owned();
+                            let cb =
+                                crate::legacy_dropdown::Dropdown::from_id_salt("generate-voice").selected_text(shown).width(w.min(300.0)).show_ui(ui, |ui| {
+                                    for v in &d.voices {
+                                        if ui.selectable_label(d.voice_id == v.id, &v.name).clicked() {
+                                            d.voice_id.clone_from(&v.id);
+                                            d.voice_name.clone_from(&v.name);
+                                        }
+                                    }
+                                });
+                            seen(ui, "voice", &cb.response, "Voice");
+                        }
                     }
                 }
-            }
             }
             if d.kind != Kind::Clip {
                 ui.add_space(10.0);
@@ -846,7 +874,13 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             action = Some(Action::RemoveKey(i));
                         }
                     } else {
-                        let r = ui.add(egui::TextEdit::singleline(&mut d.typed[i]).password(true).hint_text(tl!("Paste the key")).desired_width((w - 130.0).max(90.0)));
+                        let r = ui.add(
+                            egui::TextEdit::singleline(&mut d.typed[i])
+                                .align(egui::Align2::LEFT_CENTER)
+                                .password(true)
+                                .hint_text(tl!("Paste the key"))
+                                .desired_width((w - 130.0).max(90.0)),
+                        );
                         let r = crate::widgets::accessible_name(r, tlf!("{service} key", service = provider.label()));
                         seen(ui, &format!("key.{}", provider.id()), &r, provider.label());
                         let r = ui.add_enabled(!d.typed[i].trim().is_empty(), egui::Button::new(tl!("Save")));

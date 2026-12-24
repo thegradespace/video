@@ -226,7 +226,12 @@ fn link_media(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(tl!("Search in:"));
                     let r = crate::widgets::accessible_name(
-                        ui.add(egui::TextEdit::singleline(&mut d.folder).desired_width((ui.available_width() * 0.5).min(360.0)).hint_text(tl!("Folder"))),
+                        ui.add(
+                            egui::TextEdit::singleline(&mut d.folder)
+                                .align(egui::Align2::LEFT_CENTER)
+                                .desired_width((ui.available_width() * 0.5).min(360.0))
+                                .hint_text(tl!("Folder")),
+                        ),
                         "Folder",
                     );
                     push(&mut elems, "linkMedia.folder", &r, "folder");
@@ -454,7 +459,10 @@ fn create_proxies(app: &mut FilmcraftApp, ctx: &egui::Context) {
             ui.horizontal(|ui| {
                 let r = crate::widgets::accessible_name(
                     ui.add(
-                        egui::TextEdit::singleline(&mut d.destination).desired_width(320.0).hint_text(tl!("Next to the original media, in a Proxies folder")),
+                        egui::TextEdit::singleline(&mut d.destination)
+                            .align(egui::Align2::LEFT_CENTER)
+                            .desired_width(320.0)
+                            .hint_text(tl!("Next to the original media, in a Proxies folder")),
                     ),
                     "Destination",
                 );
@@ -576,7 +584,10 @@ fn project_manager(app: &mut FilmcraftApp, ctx: &egui::Context) {
             ui.separator();
             ui.label(RichText::new(tl!("Destination Path")).strong());
             ui.horizontal(|ui| {
-                let r = crate::widgets::accessible_name(ui.add(egui::TextEdit::singleline(&mut d.destination).desired_width(360.0)), "Destination");
+                let r = crate::widgets::accessible_name(
+                    ui.add(egui::TextEdit::singleline(&mut d.destination).align(egui::Align2::LEFT_CENTER).desired_width(360.0)),
+                    "Destination",
+                );
                 push(&mut elems, "pm.destination", &r, "destination");
                 let r = ui.button(tl!("Browse…"));
                 push(&mut elems, "pm.browse", &r, "Browse…");

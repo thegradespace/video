@@ -1083,7 +1083,10 @@ fn row_text_editor(app: &mut FilmcraftApp, ui: &mut egui::Ui, line: &ScriptLine,
     };
     let paste_cursor = egui::text_edit::TextEditState::load(ui.ctx(), edit_id).and_then(|state| state.cursor.char_range());
     let response = crate::widgets::accessible_name(
-        ui.put(edit_rect, egui::TextEdit::singleline(&mut app.ui.script.edit_text).id(edit_id).desired_width(edit_rect.width())),
+        ui.put(
+            edit_rect,
+            egui::TextEdit::singleline(&mut app.ui.script.edit_text).align(egui::Align2::LEFT_CENTER).id(edit_id).desired_width(edit_rect.width()),
+        ),
         "Edit script line",
     );
     app.auto.add_response(&format!("script.line.{}.edit", line.id.0), &response, "Edit script line");
@@ -1187,7 +1190,7 @@ fn row_labels(app: &mut FilmcraftApp, ui: &mut egui::Ui, line: &ScriptLine, layo
     let scene_rect =
         Rect::from_min_size(pos2(left.min.x + scene_start, left.min.y + 1.0), vec2((text_inset - scene_start - 4.0).clamp(1.0, 72.0), MIN_ROW_H - 2.0));
     if app.ui.script.edit_page == Some(line.id.0) {
-        let response = ui.put(page_rect, egui::TextEdit::singleline(&mut app.ui.script.page_text).hint_text(tl!("Page")));
+        let response = ui.put(page_rect, egui::TextEdit::singleline(&mut app.ui.script.page_text).align(egui::Align2::LEFT_CENTER).hint_text(tl!("Page")));
         *foreground_click |= response.clicked();
         if app.ui.script.label_focus == Some(2) {
             response.request_focus();
@@ -1219,7 +1222,7 @@ fn row_labels(app: &mut FilmcraftApp, ui: &mut egui::Ui, line: &ScriptLine, layo
         }
     }
     if app.ui.script.edit_scene == Some(line.id.0) {
-        let response = ui.put(scene_rect, egui::TextEdit::singleline(&mut app.ui.script.scene_text).hint_text(tl!("Scene")));
+        let response = ui.put(scene_rect, egui::TextEdit::singleline(&mut app.ui.script.scene_text).align(egui::Align2::LEFT_CENTER).hint_text(tl!("Scene")));
         *foreground_click |= response.clicked();
         if app.ui.script.label_focus == Some(1) {
             response.request_focus();

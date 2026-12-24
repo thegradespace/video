@@ -22,7 +22,9 @@ pub fn ruler_steps(frame_px: f64, base: i64) -> (i64, i64) {
 }
 
 /// Draw editable timecode, the timeline toolbar and ruler. Rejected timecode edits report a status message; toolbar command errors are ignored.
-pub(super) fn draw_top(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, seq: &Sequence, layout: &Layout, t: &Tokens, seq_id: ItemId) {
+/// With the editing bar shown, `bar`, Snap and Linked Selection are on it and not here.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_top(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, seq: &Sequence, layout: &Layout, t: &Tokens, seq_id: ItemId, bar: bool) {
     let p = ui.painter().clone();
     let rate = seq.settings.frame_rate;
     let hw = app.ui.timeline.header_w;
@@ -65,7 +67,7 @@ pub(super) fn draw_top(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, se
         (Icon::Marker, "marker", false, false, tl!("Add Marker (M)")),
         (Icon::Wrench, "settings", false, false, tl!("Timeline Display Settings")),
     ];
-    for (icon, key, on, toggle, tip) in toggles {
+    for (icon, key, on, toggle, tip) in toggles.into_iter().filter(|(_, key, ..)| !(bar && matches!(*key, "snap" | "linked"))) {
         let r = Rect::from_min_size(pos2(x, y), vec2(28.0, 28.0));
         let resp = ui.interact(r, egui::Id::unique(("tl-toggle", key)), Sense::click()).on_hover_text(tip);
         app.auto.add(&format!("timeline.toggle.{key}"), r, tip);
@@ -83,6 +85,26 @@ pub(super) fn draw_top(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, se
                 "marker" => app.session.execute("markers.add", json!({})),
                 _ => Ok(Value::Null),
             };
+        }
+        if key == "captions" {
+            egui::Popup::menu(&resp).show(|ui| {
+                for (id, command, label) in [
+                    ("new", "captions.newTrack", tl!("New Caption Track")),
+                    ("import", "captions.import", tl!("Import Captions…")),
+                    ("text", "", tl!("Edit Captions")),
+                ] {
+                    let r = ui.button(label);
+                    app.auto.add_response(&format!("timeline.captions.{id}"), &r, label);
+                    if r.clicked() {
+                        ui.close();
+                        if command.is_empty() {
+                            app.show_panel(crate::dock::PanelKind::Text);
+                        } else if let Err(e) = crate::menus::invoke(app, ui.ctx(), command, json!({})) {
+                            app.ui.status = e;
+                        }
+                    }
+                }
+            });
         }
         if key == "settings" {
             // stays open while options are toggled: only a click outside it (or an action) closes it
@@ -223,6 +245,25 @@ fn draw_markers(app: &mut FilmcraftApp, ui: &egui::Ui, clip: &egui::Painter, lay
 /// The Timeline Display Settings popup from the ruler toolbar: thumbnails, waveforms, edit
 /// markers and the track-height presets.
 fn timeline_settings(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
+    use crate::dock::EditBar;
+    let place = app.workspaces.view.edit_bar_in(&app.ui.workspace);
+    ui.label(tl!("Editing bar"));
+    ui.horizontal(|ui| {
+        for (id, to, label) in [("above", EditBar::Above, tl!("Above")), ("below", EditBar::Below, tl!("Below")), ("hidden", EditBar::Hidden, tl!("Hidden"))] {
+            let r = ui.selectable_label(place == to, label);
+            app.auto.add(&format!("timeline.settings.bar.{id}"), r.rect, label);
+            if r.clicked() {
+                app.set_view_prefs(|v| v.edit_bar = Some(to));
+            }
+        }
+    });
+    let mut names = app.workspaces.view.bar_names_in(&app.ui.workspace);
+    let r = ui.checkbox(&mut names, tl!("Names on the cutting buttons"));
+    app.auto.add("timeline.settings.bar.names", r.rect, "Names on the cutting buttons");
+    if r.changed() {
+        app.set_view_prefs(|v| v.bar_names = Some(names));
+    }
+    ui.separator();
     let c = ui.checkbox(&mut app.ui.timeline.show_thumbnails, tl!("Show Video Thumbnails"));
     app.auto.add("timeline.settings.showThumbnails", c.rect, "Show Video Thumbnails");
     let on = app.ui.timeline.show_thumbnails;

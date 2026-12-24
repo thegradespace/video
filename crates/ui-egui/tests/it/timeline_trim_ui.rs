@@ -3,7 +3,7 @@
 //! `ui.timeline.hit` and the press agree. The real `FilmcraftApp` under `egui_kittest` with the
 //! demo project, the pointer moving a few pixels per frame as a mouse does.
 
-use crate::support::{Drive, Launch, driver, pointer_drag, screenshot};
+use crate::support::{Drive, Launch, driver, plain, pointer_drag, screenshot};
 use egui::{CursorIcon, Pos2, pos2};
 use filmcraft_project::ClipId;
 use filmcraft_ui_egui::FilmcraftApp;
@@ -574,7 +574,7 @@ fn dragging_in_the_trim_monitor_trims_without_hanging() {
 }
 
 fn locked_move_keeps_the_original_preview(audio: bool, destination: bool, linked_partner: bool, edge: Option<&str>) {
-    let mut d = Driver::demo_snap_off();
+    let mut d = plain(Driver::demo_snap_off());
     d.exec("sequence.linkedSelection", json!({"on": linked_partner}));
     let seq = d.app().session.active_sequence().unwrap();
     let tracks = if audio { &seq.audio_tracks } else { &seq.video_tracks };
@@ -656,7 +656,7 @@ fn locked_edges_do_not_preview_a_trim() {
 }
 
 fn move_existing_clip_to_a_new_track(audio: bool, linked: bool) {
-    let mut d = Driver::demo_snap_off();
+    let mut d = plain(Driver::demo_snap_off());
     d.exec("sequence.linkedSelection", json!({"on": linked}));
     d.exec("sequence.snap", json!({"on": false}));
     d.ok("ui.set", json!({"timeline":{"videoTrackHeight":32,"audioTrackHeight":32}}));

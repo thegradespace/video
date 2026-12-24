@@ -419,6 +419,9 @@ pub fn picture_rect(area: Rect, fw: f32, fh: f32, v: &MonitorView, ppp: f32) -> 
 /// Hand tool, pans a magnified picture. `fw` is the picture's width in frame pixels.
 pub fn zoom_pan_input(app: &mut FilmcraftApp, ui: &mut egui::Ui, w: Which, area: Rect, pic: Rect, fw: f32, ppp: f32) {
     let ctx = ui.ctx().clone();
+    if fw > 0.0 && pic.width() > 0.0 {
+        ctx.data_mut(|d| d.insert_temp(scale_id(w), pic.width() * ppp / fw));
+    }
     if ui.rect_contains_pointer(area)
         && let Some(p) = ctx.pointer_hover_pos()
     {
@@ -847,6 +850,24 @@ pub fn wrench_items(app: &mut FilmcraftApp, ui: &mut egui::Ui, w: Which) {
         if clicked && (key.starts_with("display.") || key.contains("Res.") || key == "clearGuides") {
             ui.close();
         }
+    }
+}
+
+/// Where the scale a monitor's picture was last drawn at is kept, for [`zoom_step`] from Fit.
+fn scale_id(w: Which) -> egui::Id {
+    egui::Id::unique((prefix(w), "drawn-scale"))
+}
+
+/// The next larger (`closer`) or smaller magnification of [`ZOOMS`] from `now`.
+fn next_zoom(now: f32, closer: bool) -> Option<&'static str> {
+    if closer { ZOOMS.iter().find(|z| z.1 > now * 1.01) } else { ZOOMS.iter().rev().find(|z| z.1 < now * 0.99) }.map(|z| z.0)
+}
+
+/// The zoom buttons beside the magnification: one step in or out, from Fit too.
+pub fn zoom_step(app: &mut FilmcraftApp, ctx: &egui::Context, w: Which, closer: bool) {
+    let now = view(app, w).zoom.or_else(|| ctx.data(|d| d.get_temp::<f32>(scale_id(w)))).unwrap_or(1.0);
+    if let Some(key) = next_zoom(now, closer) {
+        let _ = route(app, &format!("view.magnification.{key}"), &json!({"monitor": prefix(w)}));
     }
 }
 

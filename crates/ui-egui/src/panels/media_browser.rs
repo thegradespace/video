@@ -132,7 +132,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let pr = Rect::from_min_size(pos2(x + 4.0, bar.min.y + 1.0), vec2(pw, 22.0));
     let mut path = app.ui.media_browser.path_edit.clone().unwrap_or_else(|| dir.clone());
     let resp = crate::widgets::accessible_name(
-        ui.put(pr, egui::TextEdit::singleline(&mut path).id(egui::Id::unique("mb-path")).font(egui::FontId::proportional(11.5))),
+        ui.put(
+            pr,
+            egui::TextEdit::singleline(&mut path).align(egui::Align2::LEFT_CENTER).id(egui::Id::unique("mb-path")).font(egui::FontId::proportional(11.5)),
+        ),
         "Path",
     );
     app.auto.add("mediaBrowser.path", pr, "Path");

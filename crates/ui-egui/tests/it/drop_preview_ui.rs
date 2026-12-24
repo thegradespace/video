@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::support::{Drive, builder, demo_session, driver, egui_rect, launch, save_snapshot, start, with_snapshots};
+use crate::support::{Drive, builder, demo_session, driver, egui_rect, launch, plain, save_snapshot, start, with_snapshots};
 use filmcraft_project::{BinEntry, ItemId};
 use serde_json::json;
 
@@ -101,7 +101,7 @@ fn a_clip_with_picture_and_sound_previews_its_video_and_audio_tracks() {
 
 #[test]
 fn a_picture_only_item_over_an_audio_track_previews_the_video_track_it_goes_to() {
-    let mut d = Driver::demo();
+    let mut d = plain(Driver::demo());
     let made = d.ok("engine.execute", json!({"command": "file.newColorMatte", "params": {"width": 64, "height": 36, "color": "#ff0000"}}));
     let item = ItemId(made["item"].as_u64().expect("a color matte"));
     assert_eq!(d.harness.state().session.project.source_streams(item), (true, false));

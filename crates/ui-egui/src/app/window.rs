@@ -30,11 +30,14 @@ impl FilmcraftApp {
     /// Drop the layout remembered for `workspace` (Reset to Saved Layout): the saved layout is the
     /// one to reopen with until the app closes again.
     pub fn forget_remembered_layout(&mut self, workspace: &str) -> Result<(), String> {
-        if !self.workspaces.last.as_ref().is_some_and(|l| l.name == workspace) {
+        let mut next = self.workspaces.clone();
+        next.view.forget(workspace);
+        if next.last.as_ref().is_some_and(|l| l.name == workspace) {
+            next.last = None;
+        }
+        if next == self.workspaces {
             return Ok(());
         }
-        let mut next = self.workspaces.clone();
-        next.last = None;
         self.set_workspaces(next)
     }
 
@@ -54,6 +57,63 @@ impl FilmcraftApp {
             Some(p) => self.workspaces.save(&p).map_err(|e| format!("saving workspaces: {e}")),
             None => Ok(()),
         }
+    }
+
+    /// The first launch with Gradespace Video's own layouts opens with one of them; the desktop app calls this
+    /// before its first frame.
+    pub fn adopt_layouts(&mut self) {
+        let mut next = self.workspaces.clone();
+        if next.adopt_layouts()
+            && let Err(e) = self.set_workspaces(next)
+        {
+            log::warn!("{e}");
+        }
+    }
+
+    /// Change the side menu or the editing bar, and remember it.
+    pub(crate) fn set_view_prefs(&mut self, change: impl FnOnce(&mut dock::ViewPrefs)) {
+        let mut next = self.workspaces.clone();
+        change(&mut next.view);
+        if let Err(e) = self.set_workspaces(next) {
+            self.ui.status = e;
+        }
+    }
+
+    /// Go to a workspace from the side menu or the Layout menu: as [`set_workspace`](Self::set_workspace), but the one
+    /// left keeps the way the user arranged it, and the one opened comes back as they left it.
+    pub fn go_to_workspace(&mut self, name: &str) {
+        let from = self.ui.workspace.clone();
+        if from == name {
+            return;
+        }
+        let mut next = self.workspaces.clone();
+        next.view.forget(&from);
+        if self.ui.dock != dock::saved_docking(&next, &from)
+            && let Ok(left) = dock::SavedWorkspace::new(&from, &self.ui.dock)
+        {
+            next.view.left.push(left);
+        }
+        if !dock::PAGES.contains(&from.as_str()) {
+            next.view.edit_layout = from;
+        }
+        next.current = name.to_owned();
+        if let Err(e) = self.set_workspaces(next) {
+            self.ui.status = e;
+        }
+        self.set_workspace(name);
+        if let Some(left) = self.workspaces.view.left.iter().find(|l| l.name == name).and_then(dock::read_saved) {
+            self.ui.dock = left.layout().clone();
+        }
+        // the keys work on the Timeline, not on a panel of the page left behind
+        if !dock::LayoutExt::is_visible(&self.ui.dock, self.ui.focused) {
+            self.ui.focused = PanelKind::Timeline;
+        }
+    }
+
+    /// The workspace the side menu's Edit opens.
+    pub fn edit_layout(&self) -> String {
+        let last = &self.workspaces.view.edit_layout;
+        dock::find(&self.workspaces, last).filter(|_| !last.is_empty()).unwrap_or_else(|| dock::LAYOUTS[0].to_owned())
     }
 
     pub fn set_workspace(&mut self, name: &str) {

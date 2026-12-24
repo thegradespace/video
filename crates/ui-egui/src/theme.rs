@@ -1,7 +1,8 @@
 //! Design tokens. Every widget reads colours/sizes from [`Tokens`] so themes apply everywhere.
 //!
 //! The default theme follows the look of Premiere Pro's current dark UI (values measured from
-//! black-box screenshots, see `plan/premiere/02-ui-ux.md`); fonts are Inter + JetBrains Mono (OFL).
+//! black-box screenshots, see `plan/premiere/02-ui-ux.md`); fonts are Figtree and Jost, the
+//! Gradespace faces, over Inter, with JetBrains Mono (all OFL).
 
 use std::sync::Arc;
 
@@ -420,7 +421,13 @@ pub fn menu_style(s: &mut egui::Style) {
 /// Every font family the theme defines (fallback fonts such as the Japanese fonts are added to each
 /// of them).
 pub fn font_families() -> Vec<FontFamily> {
-    vec![FontFamily::Proportional, FontFamily::Monospace, FontFamily::Name("semibold".into()), FontFamily::Name("medium".into())]
+    vec![
+        FontFamily::Proportional,
+        FontFamily::Monospace,
+        FontFamily::Name("semibold".into()),
+        FontFamily::Name("medium".into()),
+        FontFamily::Name(HEADING.into()),
+    ]
 }
 
 /// Install the Latin UI fonts, Chinese fallback (craft-fonts or an installed face), Japanese
@@ -436,6 +443,8 @@ pub fn install(ctx: &egui::Context, t: &Tokens) {
     fonts.families.entry(FontFamily::Monospace).or_default().insert(0, "jbmono".into());
     fonts.families.insert(FontFamily::Name("semibold".into()), vec!["inter-semibold".into(), "inter".into()]);
     fonts.families.insert(FontFamily::Name("medium".into()), vec!["inter-medium".into(), "inter".into()]);
+    fonts.families.insert(FontFamily::Name(HEADING.into()), vec!["inter-semibold".into(), "inter".into()]);
+    add_brand_fonts(&mut fonts);
     // Japanese before Chinese: the two share code points, and Japanese text must keep Japanese
     // glyph forms; Chinese faces still cover the hanzi Japanese fonts lack
     add_craft_fonts(&mut fonts);
@@ -443,6 +452,29 @@ pub fn install(ctx: &egui::Context, t: &Tokens) {
     crate::rtl::install(&mut fonts);
     craft_ui::fonts::load(ctx, fonts);
     apply_visuals(ctx, t);
+}
+
+/// The family page and dialog titles draw in: Jost, then the semibold chain.
+pub const HEADING: &str = "heading";
+
+/// The Gradespace faces (`assets/fonts/brand`) in front of Inter: Figtree for interface text, Jost for titles.
+/// They draw Latin only, so Greek, Cyrillic and the symbols still come from Inter behind them.
+fn add_brand_fonts(fonts: &mut FontDefinitions) {
+    let faces: [(&str, &'static [u8], &[FontFamily]); 3] = [
+        ("figtree", include_bytes!("../../../assets/fonts/brand/Figtree-Regular.ttf"), &[FontFamily::Proportional]),
+        (
+            "figtree-semibold",
+            include_bytes!("../../../assets/fonts/brand/Figtree-SemiBold.ttf"),
+            &[FontFamily::Name("semibold".into()), FontFamily::Name("medium".into())],
+        ),
+        ("jost", include_bytes!("../../../assets/fonts/brand/Jost-SemiBold.ttf"), &[FontFamily::Name(HEADING.into())]),
+    ];
+    for (name, bytes, families) in faces {
+        fonts.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
+        for family in families {
+            fonts.families.entry(family.clone()).or_default().insert(0, name.into());
+        }
+    }
 }
 
 /// Name of the egui font for a craft-fonts entry.
@@ -515,7 +547,7 @@ pub fn apply_visuals(ctx: &egui::Context, t: &Tokens) {
         s.text_styles.insert(TextStyle::Body, FontId::new(12.0, FontFamily::Proportional));
         s.text_styles.insert(TextStyle::Button, FontId::new(12.0, FontFamily::Proportional));
         s.text_styles.insert(TextStyle::Small, FontId::new(11.0, FontFamily::Proportional));
-        s.text_styles.insert(TextStyle::Heading, FontId::new(15.0, FontFamily::Name("semibold".into())));
+        s.text_styles.insert(TextStyle::Heading, FontId::new(16.0, FontFamily::Name(HEADING.into())));
         s.text_styles.insert(TextStyle::Monospace, FontId::new(12.0, FontFamily::Monospace));
         s.animation_time = ANIMATION_TIME;
     });
@@ -723,7 +755,7 @@ mod tests {
         ctx.fonts_mut(|fonts| {
             let defs = fonts.definitions().clone();
             assert_eq!(defs.font_data.keys().filter(|k| k.starts_with("craft:")).count(), n);
-            assert_eq!(defs.families[&FontFamily::Proportional].first().map(String::as_str), Some("inter"));
+            assert_eq!(defs.families[&FontFamily::Proportional].first().map(String::as_str), Some("figtree"));
             assert_eq!(defs.families[&FontFamily::Monospace].first().map(String::as_str), Some("jbmono"));
             assert!(fonts.has_glyph(&FontId::new(13.0, FontFamily::Proportional), 'A'));
             if n == 0 {

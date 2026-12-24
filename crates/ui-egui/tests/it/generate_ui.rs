@@ -141,8 +141,10 @@ fn a_flight_needs_a_place_and_no_key() {
     assert!(d.app().ui.generate.running.is_none(), "no place, no flight");
     let place = |name: &str, detail: &str, lat: f64| filmcraft_map::place::Place { name: name.into(), detail: detail.into(), lat, lon: -0.128 };
     d.app().ui.generate.map.search = "Example Church".into();
-    d.app().ui.generate.map.found =
-        vec![place("Example Church", "Example Church, High Street, Town", 51.5), place("Example Church Hall", "Example Church Hall, Low Road, Other Town", 52.5)];
+    d.app().ui.generate.map.found = vec![
+        place("Example Church", "Example Church, High Street, Town", 51.5),
+        place("Example Church Hall", "Example Church Hall, Low Road, Other Town", 52.5),
+    ];
     d.frames(3);
     d.click("generate.map.found.0");
     d.frames(3);

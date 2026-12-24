@@ -53,7 +53,11 @@ fn camera_moves_never_show_an_edge() {
                 for (x, y) in [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)] {
                     let (dx, dy) = ((x - b.x) / scale, (y - b.y) / scale);
                     let (px, py) = (a.x + dx * turn.cos() + dy * turn.sin(), a.y - dx * turn.sin() + dy * turn.cos());
-                    assert!(px >= -0.01 && py >= -0.01 && px <= w + 0.01 && py <= h + 0.01, "{} {size:?} step {step}: corner {x},{y} reads {px:.1},{py:.1}", p.name);
+                    assert!(
+                        px >= -0.01 && py >= -0.01 && px <= w + 0.01 && py <= h + 0.01,
+                        "{} {size:?} step {step}: corner {x},{y} reads {px:.1},{py:.1}",
+                        p.name
+                    );
                 }
             }
         }

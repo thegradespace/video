@@ -115,13 +115,19 @@ fn save_switch_reset_rename_delete_and_restart() {
             "Assembly",
             "Audio",
             "Captions and Graphics",
+            "Classic",
             "Color",
             "Cutting",
             "Editing",
             "Effects",
+            "Focus",
+            "Generate",
             "Learning",
             "Lined Script",
+            "Media",
             "Review",
+            "Studio",
+            "Titles",
             "Vertical",
             "Reset to Saved Layout",
             "Save Changes to this Workspace",
@@ -167,9 +173,9 @@ fn save_switch_reset_rename_delete_and_restart() {
     assert!(!d.shows(PanelKind::Metadata));
     assert!(d.workspaces_menu().iter().any(|(l, c)| l == "Fine Cut" && *c));
 
-    // delete the current user workspace: back to Editing, gone from the menu and the file
+    // delete the current user workspace: back to the first layout, gone from the menu and the file
     assert_eq!(d.menu("window.workspace.delete", json!({"name": "Fine Cut"}))["deleted"], "Fine Cut");
-    assert_eq!(d.workspace(), "Editing");
+    assert_eq!(d.workspace(), "Studio");
     assert!(!d.workspaces_menu().iter().any(|(l, _)| l == "Fine Cut"));
     assert_eq!(saved_file(&data)["saved"], json!([]));
     let _ = std::fs::remove_dir_all(&data);
@@ -334,7 +340,7 @@ fn save_rename_and_delete_through_the_dialogs() {
     assert_eq!(d.workspace(), "Peak");
     assert_eq!(saved_file(&data)["saved"][0]["name"], "Peak");
     d.click("workspaces.edit.delete");
-    assert_eq!(d.workspace(), "Editing");
+    assert_eq!(d.workspace(), "Studio");
     assert_eq!(saved_file(&data)["saved"], json!([]));
     d.frames(4); // the window shrinks to the shorter list
     d.click("workspaces.edit.close");

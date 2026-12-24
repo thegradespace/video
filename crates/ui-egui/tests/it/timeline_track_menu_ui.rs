@@ -1,7 +1,7 @@
 //! The track header's context menu (#1117): right-clicking a track header offers Add Track, Add
 //! Tracks…, Delete Track and Delete Tracks…, next to the Sequence menu's dialogs.
 
-use crate::support::{Drive, Launch, driver};
+use crate::support::{Drive, Launch, driver, plain};
 use serde_json::json;
 
 driver! {
@@ -24,7 +24,7 @@ fn header_point(d: &mut Driver, label: &str) -> (f64, f64) {
 
 #[test]
 fn a_track_header_menu_adds_and_deletes_tracks() {
-    let mut d = Driver::demo();
+    let mut d = plain(Driver::demo());
     let (v0, a0) = counts(&d);
     let (x, y) = header_point(&mut d, "V1");
     d.ok("ui.click", json!({"x": x, "y": y, "button": "right"}));
@@ -67,7 +67,7 @@ fn a_track_header_menu_adds_and_deletes_tracks() {
 
 #[test]
 fn the_empty_part_of_the_header_column_offers_the_dialogs() {
-    let mut d = Driver::demo();
+    let mut d = plain(Driver::demo());
     // short tracks leave room above the top video track: the header column has no track there
     d.ok("ui.set", json!({"timeline": {"videoTrackHeight": 30.0}}));
     d.frames(4);

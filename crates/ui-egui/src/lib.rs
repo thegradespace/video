@@ -65,6 +65,7 @@ pub mod framework;
 pub mod graphics_notice;
 pub mod header;
 pub mod i18n;
+pub mod icon_art;
 pub mod icons;
 pub mod ime_composer;
 mod ime_reset;

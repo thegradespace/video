@@ -510,7 +510,10 @@ fn rename_field(app: &mut FilmcraftApp, ui: &mut egui::Ui, r: Rect, item: Option
     let mut text = rn.text;
     let id = egui::Id::unique(("rename-field", pre, item, bin));
     let resp = crate::widgets::accessible_name(
-        ui.put(r, egui::TextEdit::singleline(&mut text).id(id).font(egui::FontId::proportional(font(app))).margin(vec2(3.0, 1.0))),
+        ui.put(
+            r,
+            egui::TextEdit::singleline(&mut text).align(egui::Align2::LEFT_CENTER).id(id).font(egui::FontId::proportional(font(app))).margin(vec2(3.0, 1.0)),
+        ),
         "Rename",
     );
     app.auto.add(&format!("{pre}.rename"), r, "Rename");

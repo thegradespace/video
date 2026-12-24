@@ -12,7 +12,7 @@ use craft_behavior::flow::Axis;
 use crate::icons::{self, Icon};
 use crate::theme::Tokens;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, craft_ui::contract::PlainData)]
 pub enum PanelKind {
     Project,
     MediaBrowser,
@@ -113,6 +113,24 @@ impl PanelKind {
             PanelKind::ProjectNotes => "Project Notes",
         }
     }
+    /// The title for a tab strip with no room for [`Self::title`].
+    pub fn short_title(self) -> &'static str {
+        match self {
+            PanelKind::MediaBrowser => "Browser",
+            PanelKind::EffectControls => "Controls",
+            PanelKind::AudioClipMixer => "Clip Mixer",
+            PanelKind::AudioMeters => "Levels",
+            PanelKind::AudioTrackMixer => "Track Mixer",
+            PanelKind::LumetriColor => "Grading",
+            PanelKind::LumetriScopes => "Scopes",
+            PanelKind::EssentialGraphics => "Graphics",
+            PanelKind::EssentialSound => "Sound",
+            PanelKind::TextToSpeech => "Speech",
+            PanelKind::ReferenceMonitor => "Reference",
+            PanelKind::ProjectNotes => "Notes",
+            _ => self.title(),
+        }
+    }
     pub fn id(self) -> String {
         format!("{self:?}")
     }
@@ -168,8 +186,32 @@ fn vsplit(size: SplitSize, a: Node<PanelKind>, b: Node<PanelKind>) -> Node<Panel
     Node::split(Axis::Y, size, a, b)
 }
 
-pub const WORKSPACES: [&str; 11] =
-    ["Editing", "Assembly", "Color", "Effects", "Audio", "Captions and Graphics", "Vertical", "Script", "Learning", "Review", "All Panels"];
+/// Gradespace Video's own layouts, in the order the Layout menu lists them; the first is the one a new
+/// install opens with.
+pub const LAYOUTS: [&str; 3] = ["Studio", "Classic", "Focus"];
+
+/// The side menu's pages: each is a workspace of its own, laid out for one kind of work. The rest are for editing.
+pub const PAGES: [&str; 7] = ["Media", "Titles", "Captions and Graphics", "Audio", "Effects", "Color", "Generate"];
+
+pub const WORKSPACES: [&str; 17] = [
+    "Studio",
+    "Classic",
+    "Focus",
+    "Media",
+    "Titles",
+    "Generate",
+    "Editing",
+    "Assembly",
+    "Color",
+    "Effects",
+    "Audio",
+    "Captions and Graphics",
+    "Vertical",
+    "Script",
+    "Learning",
+    "Review",
+    "All Panels",
+];
 
 /// The user's workspaces file, beside `preferences.json` in the data directory.
 pub const WORKSPACES_FILE: &str = "workspaces.json";
@@ -186,6 +228,60 @@ pub struct WorkspacePrefs {
     /// Premiere (#2421). Reset to Saved Layout still returns to the saved layout.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<SavedWorkspace>,
+    /// The side menu and the editing bar, as the user set them.
+    #[serde(default, skip_serializing_if = "ViewPrefs::is_default")]
+    pub view: ViewPrefs,
+}
+
+/// Where the Timeline's editing bar sits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EditBar {
+    Above,
+    Below,
+    Hidden,
+}
+
+/// The side menu and the editing bar: `None` follows the layout.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ViewPrefs {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side_menu: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit_bar: Option<EditBar>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bar_names: Option<bool>,
+    /// The editing layout the side menu's Edit goes back to: the last workspace used that is not one of [`PAGES`].
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub edit_layout: String,
+    /// How the user left each workspace: the side menu and the Layout menu come back to it. Reset to Saved
+    /// Layout drops it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<SavedWorkspace>,
+    /// The app has moved this user to the layouts of [`LAYOUTS`] once ([`WorkspacePrefs::adopt_layouts`]).
+    pub adopted: bool,
+}
+
+impl ViewPrefs {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+    /// Where the editing bar sits in `workspace`.
+    pub fn edit_bar_in(&self, workspace: &str) -> EditBar {
+        self.edit_bar.unwrap_or(if workspace == "Focus" { EditBar::Below } else { EditBar::Above })
+    }
+    /// Whether the cutting buttons carry their names in `workspace`.
+    pub fn bar_names_in(&self, workspace: &str) -> bool {
+        self.bar_names.unwrap_or(workspace != "Classic")
+    }
+    /// Forget how the user left `workspace`.
+    pub fn forget(&mut self, workspace: &str) {
+        self.left.retain(|l| l.name != workspace);
+    }
+    pub fn side_menu_shown(&self) -> bool {
+        self.side_menu.unwrap_or(true)
+    }
 }
 
 /// A named workspace. Each representation stays as JSON so one unreadable entry does not
@@ -216,6 +312,32 @@ impl SavedWorkspace {
 }
 
 impl WorkspacePrefs {
+    /// The name the layout from before [`LAYOUTS`] is kept under.
+    pub const PREVIOUS: &str = "Previous Layout";
+
+    /// The first launch with [`LAYOUTS`]: open with the first of them, and keep the arrangement the user had, if
+    /// they had changed it, as a workspace of its own. `false` when that was done before.
+    pub fn adopt_layouts(&mut self) -> bool {
+        if self.view.adopted {
+            return false;
+        }
+        self.view.adopted = true;
+        if let Some(mut last) = self.last.take()
+            && read_saved(&last).is_some_and(|had| *had.layout() != saved_docking(self, &last.name))
+        {
+            let mut name = Self::PREVIOUS.to_owned();
+            let mut n = 2;
+            while find(self, &name).is_some() {
+                name = format!("{} {n}", Self::PREVIOUS);
+                n += 1;
+            }
+            last.name = name;
+            self.saved.push(last);
+        }
+        self.current = LAYOUTS[0].to_owned();
+        true
+    }
+
     const MAX_BYTES: u64 = 4 * 1024 * 1024;
 
     pub fn load(path: &std::path::Path) -> Self {
@@ -592,8 +714,15 @@ mod legacy {
 
 /// The width of the Tools panel in the built-in workspaces, in points.
 const TOOLS_WIDTH: f32 = 64.0;
+/// The width of the media area beside the side menu, in points.
+const DRAWER_WIDTH: f32 = 340.0;
+/// The width of the chosen clip's settings, in points.
+const CLIP_WIDTH: f32 = 330.0;
+/// The width of a panel of text styling, grading or effect settings, in points: the Essential Graphics Style row
+/// (130 pt of label, six 26 pt buttons) fits beside its scroll bar.
+const STYLE_WIDTH: f32 = 370.0;
 /// The width of the Audio Meters in the built-in workspaces, in points.
-const METERS_WIDTH: f32 = 116.0;
+const METERS_WIDTH: f32 = 130.0;
 
 /// The default layout of a named workspace.
 pub fn workspace(name: &str) -> Layout {
@@ -612,7 +741,30 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
             hsplit(SplitSize::FixedSecond(METERS_WIDTH), tabs(&[Timeline], 0), tabs(&[AudioMeters], 0)),
         )
     };
+    let drawer = || tabs(&[Project, MediaBrowser], 0);
+    let clip = || tabs(&[Properties, EffectControls], 0);
+    let timeline = || hsplit(SplitSize::FixedSecond(METERS_WIDTH), tabs(&[Timeline], 0), tabs(&[AudioMeters], 0));
     match name {
+        // One large viewer between the media and the chosen clip's settings, over a Timeline as wide as the window.
+        "Studio" => vsplit(
+            Ratio(0.53),
+            hsplit(SplitSize::FixedFirst(DRAWER_WIDTH), drawer(), hsplit(SplitSize::FixedSecond(CLIP_WIDTH), tabs(&[Program, Source], 0), clip())),
+            timeline(),
+        ),
+        // Wide media, and both viewers side by side.
+        "Classic" => vsplit(
+            Ratio(0.56),
+            hsplit(
+                Ratio(0.27),
+                drawer(),
+                hsplit(SplitSize::FixedSecond(CLIP_WIDTH), hsplit(Ratio(0.5), tabs(&[Source, AudioClipMixer], 0), tabs(&[Program], 0)), clip()),
+            ),
+            timeline(),
+        ),
+        // The biggest picture: the media, one viewer and the Timeline, nothing else.
+        "Focus" => {
+            vsplit(Ratio(0.58), hsplit(SplitSize::FixedFirst(300.0), drawer(), tabs(&[Program, Source, Properties, EffectControls], 0)), tabs(&[Timeline], 0))
+        }
         "Assembly" => vsplit(
             Ratio(0.52),
             hsplit(
@@ -622,44 +774,67 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
             ),
             bottom_editing(),
         ),
-        "Color" => hsplit(
-            Ratio(0.79),
-            vsplit(
-                Ratio(0.58),
-                hsplit(Ratio(0.42), tabs(&[LumetriScopes, Source, EffectControls], 0), tabs(&[Program], 0)),
-                hsplit(Ratio(0.3), tabs(&[Project, Info, Markers, History], 0), bottom_editing()),
+        // Everything there is to work with: the computer's folders, the project, and a viewer to look at a clip in.
+        "Media" => vsplit(
+            Ratio(0.66),
+            hsplit(
+                SplitSize::FixedFirst(DRAWER_WIDTH),
+                tabs(&[MediaBrowser, Libraries], 0),
+                hsplit(Ratio(0.55), tabs(&[Project], 0), vsplit(Ratio(0.7), tabs(&[Source, Program], 0), tabs(&[Info, Metadata, Markers], 0))),
             ),
-            tabs(&[LumetriColor, Effects], 0),
+            timeline(),
         ),
-        "Effects" => hsplit(
-            Ratio(0.8),
-            vsplit(
-                Ratio(0.5),
-                hsplit(Ratio(0.5), tabs(&[Source, EffectControls, AudioClipMixer], 1), tabs(&[Program], 0)),
-                hsplit(Ratio(0.3), tabs(&[Project, MediaBrowser, Info, Markers, History], 0), bottom_editing()),
-            ),
-            vsplit(Ratio(0.5), tabs(&[Effects], 0), tabs(&[EssentialGraphics], 0)),
+        // The settings of a title or a caption run the whole height: there are many of them.
+        "Titles" => hsplit(
+            SplitSize::FixedSecond(STYLE_WIDTH),
+            vsplit(Ratio(0.6), hsplit(SplitSize::FixedFirst(DRAWER_WIDTH), tabs(&[EssentialGraphics], 0), tabs(&[Program, Source], 0)), timeline()),
+            clip(),
         ),
-        "Audio" => hsplit(
-            Ratio(0.8),
-            vsplit(
-                Ratio(0.5),
-                hsplit(Ratio(0.5), tabs(&[AudioTrackMixer, Source, AudioClipMixer, EffectControls], 0), tabs(&[Program], 0)),
-                hsplit(Ratio(0.3), tabs(&[Project, MediaBrowser, Effects, Markers, History], 0), bottom_editing()),
-            ),
-            tabs(&[EssentialSound, TextToSpeech], 0),
-        ),
-        // 0.78, not production's 0.79: next's group frame takes about 13 pt more of the right column,
-        // and the Essential Graphics Style row (130 pt of label, six 26 pt buttons) only fits beside
-        // the scroll bar at the old column width
+        // The words large on the left; how they look on the right.
         "Captions and Graphics" => hsplit(
-            Ratio(0.78),
-            vsplit(
-                Ratio(0.5),
-                hsplit(Ratio(0.4), tabs(&[Text, Source, EffectControls], 0), tabs(&[Program], 0)),
-                hsplit(Ratio(0.3), tabs(&[Project, MediaBrowser, Libraries], 0), bottom_editing()),
-            ),
+            SplitSize::FixedSecond(STYLE_WIDTH),
+            vsplit(Ratio(0.6), hsplit(SplitSize::FixedFirst(440.0), tabs(&[Text, Script], 0), tabs(&[Program, Source], 0)), timeline()),
             tabs(&[EssentialGraphics, Properties], 0),
+        ),
+        // The sound tracks across the top with a small picture beside them, and the mixer under them.
+        "Audio" => hsplit(
+            SplitSize::FixedFirst(DRAWER_WIDTH),
+            tabs(&[EssentialSound, TextToSpeech], 0),
+            vsplit(Ratio(0.5), timeline(), hsplit(Ratio(0.62), tabs(&[AudioTrackMixer, AudioClipMixer, EffectControls], 0), tabs(&[Program, Source], 0))),
+        ),
+        "Effects" => vsplit(
+            Ratio(0.6),
+            hsplit(
+                SplitSize::FixedFirst(DRAWER_WIDTH),
+                tabs(&[Effects], 0),
+                hsplit(SplitSize::FixedSecond(STYLE_WIDTH), tabs(&[Program, Source], 0), tabs(&[EffectControls, Properties], 0)),
+            ),
+            timeline(),
+        ),
+        // The grade down the whole left side, the picture large, the scopes beside it, and the ready-made looks
+        // (Effects) behind them.
+        "Color" => hsplit(
+            SplitSize::FixedFirst(STYLE_WIDTH),
+            tabs(&[LumetriColor], 0),
+            vsplit(
+                Ratio(0.68),
+                hsplit(
+                    Ratio(0.64),
+                    tabs(&[Program, Source, ReferenceMonitor], 0),
+                    vsplit(Ratio(0.5), tabs(&[LumetriScopes], 0), tabs(&[Effects, EffectControls], 0)),
+                ),
+                tabs(&[Timeline], 0),
+            ),
+        ),
+        // Maps and Generate: what to make on the left, and where it lands on the right.
+        "Generate" => vsplit(
+            Ratio(0.62),
+            hsplit(
+                SplitSize::FixedFirst(400.0),
+                tabs(&[Generate], 0),
+                hsplit(SplitSize::FixedSecond(CLIP_WIDTH), tabs(&[Program, Source], 0), tabs(&[Project, Properties], 0)),
+            ),
+            timeline(),
         ),
         "Script" => vsplit(
             Ratio(0.76),
@@ -1028,7 +1203,7 @@ mod tests {
     /// resizes; every other group resizes with it.
     #[test]
     fn workspaces_fix_only_tools_and_meters() {
-        for w in WORKSPACES {
+        for w in WORKSPACES.into_iter().filter(|w| !LAYOUTS.contains(w) && !PAGES.contains(w)) {
             let layout = workspace(w);
             let fixed = layout.root.as_ref().map(fixed_splits).unwrap_or_default();
             assert_eq!(fixed, vec![SplitSize::FixedFirst(TOOLS_WIDTH), SplitSize::FixedSecond(METERS_WIDTH)], "{w}");
@@ -1046,7 +1221,11 @@ mod tests {
             "floating": [{"root": {"Split": {"axis": "Vertical", "size": {"FixedFirst": 100.0},
                 "first": {"Tabs": {"panels": ["Info"], "active": 0}}, "second": {"Tabs": {"panels": ["Effects"], "active": 0}}}},
                 "rect": [10.0, 20.0, 300.0, 304.0]}]}, "hidden": []});
-        let prefs = WorkspacePrefs { saved: vec![SavedWorkspace { name: "Mine".into(), workspace, ..Default::default() }], current: "Mine".into(), last: None };
+        let prefs = WorkspacePrefs {
+            saved: vec![SavedWorkspace { name: "Mine".into(), workspace, ..Default::default() }],
+            current: "Mine".into(),
+            ..Default::default()
+        };
         let loaded = saved_docking(&prefs, "Mine");
         assert!(loaded.is_docked(PanelKind::Tools) && loaded.is_visible(PanelKind::Info) && loaded.is_visible(PanelKind::Effects), "{loaded:?}");
         let root = loaded.root.as_ref().unwrap();
@@ -1093,7 +1272,7 @@ mod tests {
         assert_eq!(*size, SplitSize::FixedFirst(300.0));
         assert_eq!(saved_docking(&prefs, "Broken"), workspace("Broken"));
         let saved = SavedWorkspace { name: "Mine".into(), workspace: serde_json::to_value(Workspace::new(mine.clone())).unwrap(), ..Default::default() };
-        let prefs = WorkspacePrefs { saved: vec![saved], current: "Mine".into(), last: None };
+        let prefs = WorkspacePrefs { saved: vec![saved], current: "Mine".into(), ..Default::default() };
         let text = serde_json::to_string(&prefs).unwrap();
         assert!(!text.contains("\"layout\":{\"Split\""), "{text}");
         let back: WorkspacePrefs = serde_json::from_str(&text).unwrap();
@@ -1290,7 +1469,7 @@ mod tests {
             saved: Vec<OldSaved>,
         }
         let read = |layout: &Layout| {
-            let prefs = WorkspacePrefs { saved: vec![SavedWorkspace::new("Mine", layout).unwrap()], current: "Mine".into(), last: None };
+            let prefs = WorkspacePrefs { saved: vec![SavedWorkspace::new("Mine", layout).unwrap()], current: "Mine".into(), ..Default::default() };
             let text = serde_json::to_string(&prefs).unwrap();
             assert_eq!(saved_docking(&serde_json::from_str(&text).unwrap(), "Mine"), *layout, "{text}");
             let old: OldPrefs = serde_json::from_str(&text).unwrap();

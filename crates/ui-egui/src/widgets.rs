@@ -94,7 +94,8 @@ fn hot_number_editor(ui: &mut Ui, label: &str, id: egui::Id, value: f64, range: 
     arrows_start_from_the_end(ui, edit_id, buf);
     // Up/Down step the typed value and commit it, leaving it selected (before the `TextEdit` sees the key)
     let stepped = step_typed_value(ui, edit_id, buf, value, range, suffix);
-    let r = accessible_name(ui.add(egui::TextEdit::singleline(buf).id(edit_id).desired_width(56.0).font(Tokens::ui(12.0))), label);
+    let r =
+        accessible_name(ui.add(egui::TextEdit::singleline(buf).align(egui::Align2::LEFT_CENTER).id(edit_id).desired_width(56.0).font(Tokens::ui(12.0))), label);
     let mut out = stepped;
     if r.lost_focus() {
         // the field's own unit can be typed anywhere; calc ignores the common ones
@@ -298,8 +299,13 @@ pub fn timecode_field(
     let select_all_id = id.with("select-all");
     if let Some(mut buf) = ui.data(|d| d.get_temp::<String>(editing_id)) {
         arrows_start_from_the_end(ui, edit_id, &buf);
-        let r =
-            accessible_name(ui.put(rect, egui::TextEdit::singleline(&mut buf).id(edit_id).font(Tokens::timecode()).desired_width(rect.width())), "Timecode");
+        let r = accessible_name(
+            ui.put(
+                rect,
+                egui::TextEdit::singleline(&mut buf).align(egui::Align2::LEFT_CENTER).id(edit_id).font(Tokens::timecode()).desired_width(rect.width()),
+            ),
+            "Timecode",
+        );
         if r.lost_focus() {
             ui.data_mut(|d| d.remove::<String>(editing_id));
             if crate::framework::escape_pressed(ui.ctx()) {
@@ -476,11 +482,14 @@ pub fn search_field(ui: &mut Ui, text: &mut String, hint: &str, width: f32, t: &
     ui.painter().rect_stroke(rect, h / 2.0, Stroke::new(1.0, t.field_border), StrokeKind::Inside);
     icons::paint(ui.painter(), Rect::from_center_size(pos2(rect.min.x + 12.0, rect.center().y), vec2(12.0, 12.0)), Icon::Search, t.text_dim);
     let inner = Rect::from_min_max(pos2(rect.min.x + 22.0, rect.min.y + 2.0), pos2(rect.max.x - 8.0, rect.max.y - 2.0));
-    // centred across the field: a text edit aligns its text to the top unless told otherwise
+    // centred across the field: a text edit aligns its text to the top unless told otherwise, and
+    // the theme's 24 pt minimum height made it taller than the pill, its text 3 pt low
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+    child.spacing_mut().interact_size.y = inner.height();
     let resp = accessible_name(
         child.add(
             egui::TextEdit::singleline(text)
+                .align(egui::Align2::LEFT_CENTER)
                 .hint_text(hint)
                 .frame(egui::Frame::NONE)
                 .desired_width(inner.width())
@@ -662,6 +671,7 @@ mod tests {
     fn search_text_centres(text: &str) -> Vec<f32> {
         let ctx = egui::Context::default();
         let t = Tokens::for_kind(ThemeKind::Dark);
+        crate::theme::install(&ctx, &t); // the app's control heights
         let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 200.0))), ..Default::default() }, |ui| {
             let mut value = text.to_string();
             search_field(ui, &mut value, "Search", 200.0, &t);
@@ -807,7 +817,7 @@ mod tests {
         let mut field_id = egui::Id::NULL;
         for events in frames.into_iter().chain(std::iter::repeat_with(Vec::new).take(3)) {
             ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
-                let r = ui.add(egui::TextEdit::singleline(&mut buf).desired_width(160.0));
+                let r = ui.add(egui::TextEdit::singleline(&mut buf).align(egui::Align2::LEFT_CENTER).desired_width(160.0));
                 select_all_on_focus(ui, &r, &buf);
                 field_id = r.id;
             })

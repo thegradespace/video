@@ -339,11 +339,23 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         let voice_ready = !natural || installed;
         ui.add_space(4.0);
         let (r, resp) = ui.allocate_exact_size(vec2(130.0, 22.0), Sense::click());
-        let col = if resp.hovered() { t.accent_hover } else { t.accent };
+        let can_hear = voice_ready && !busy;
+        let resp = resp.on_hover_text(if can_hear {
+            tl!("Play a short sample")
+        } else if busy {
+            tl!("Wait for the voice being made now")
+        } else {
+            tl!("Download the natural voices first")
+        });
+        let col = match (can_hear, resp.hovered()) {
+            (false, _) => t.text_faint,
+            (true, true) => t.accent_hover,
+            (true, false) => t.accent,
+        };
         icons::paint(ui.painter(), Rect::from_center_size(pos2(r.min.x + 8.0, r.center().y), vec2(14.0, 14.0)), Icon::Play, col);
         ui.painter().text(pos2(r.min.x + 22.0, r.center().y), Align2::LEFT_CENTER, "Hear this voice", Tokens::semibold(12.0), col);
         auto.add("tts.hearVoice", visible(ui, r), "Hear this voice");
-        if resp.clicked() && voice_ready && !busy {
+        if resp.clicked() && can_hear {
             actions.push(Action::Run("tts.preview", json!({"sample": true, "voice": d.voice, "pitch": d.pitch.id(), "pace": d.pace}), true));
         }
         ui.add_space(8.0);
@@ -405,14 +417,26 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let half = (rect.width() - PAD * 2.0 - 10.0) / 2.0;
     let natural = filmcraft_tts::catalog::find(&d.voice).is_some();
     let can_say = filmcraft_tts::check_text(&d.text).is_ok() && (!natural || installed) && !busy;
+    let why = if busy {
+        tl!("Wait for the voice being made now")
+    } else if natural && !installed {
+        tl!("Download the natural voices first")
+    } else if !can_say {
+        tl!("Type what you want the voice to say first")
+    } else if app.session.active_sequence().is_none() {
+        tl!("Open a sequence first")
+    } else {
+        ""
+    };
+    let explain = |resp: egui::Response| if why.is_empty() { resp } else { resp.on_hover_text(why) };
     let pr = Rect::from_min_size(pos2(rect.min.x + PAD, fy), vec2(half, 28.0));
-    if button(ui, &t, pr, Icon::Play, if busy { "Synthesizing…" } else { "Preview" }, false, can_say, "tts-preview").clicked() && can_say {
+    if explain(button(ui, &t, pr, Icon::Play, if busy { "Synthesizing…" } else { "Preview" }, false, can_say, "tts-preview")).clicked() && can_say {
         actions.push(Action::Run("tts.preview", d.params(), true));
     }
     auto.add("tts.preview", pr, "Preview");
     let sr = Rect::from_min_size(pos2(pr.max.x + 10.0, fy), vec2(half, 28.0));
     let can_save = can_say && app.session.active_sequence().is_some();
-    if button(ui, &t, sr, Icon::Plus, if editing.is_some() { "Save" } else { "Add to timeline" }, true, can_save, "tts-save").clicked() && can_save {
+    if explain(button(ui, &t, sr, Icon::Plus, if editing.is_some() { "Save" } else { "Add to timeline" }, true, can_save, "tts-save")).clicked() && can_save {
         let mut p = d.params();
         match editing {
             Some(c) => {

@@ -6,7 +6,7 @@
 
 use std::sync::mpsc::{Sender, channel};
 
-use crate::support::{Drive, builder, demo_session, driver, save_shot, start, step, with_shots};
+use crate::support::{Drive, builder, demo_session, driver, plain, save_shot, start, step, with_shots};
 use filmcraft_ui_egui::FilmcraftApp;
 use serde_json::{Value, json};
 
@@ -1821,7 +1821,7 @@ fn corner_radius(d: &mut Driver, clip: u64) -> f64 {
 
 #[test]
 fn a_rectangles_corner_circles_round_all_its_corners() {
-    let mut d = Driver::new();
+    let mut d = plain(Driver::new());
     let pre = d.shape();
     let clip: u64 = pre.split('.').nth(2).unwrap().parse().unwrap();
     let (tl, br) = (d.handle(&pre, 0), d.handle(&pre, 2));

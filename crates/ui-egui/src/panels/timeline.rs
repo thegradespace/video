@@ -28,6 +28,7 @@ use super::timeline_hit::{
 };
 pub use super::timeline_hit::{Hit, ROLL_PX, hit, selection_trim_kind};
 
+mod bar;
 mod clips;
 mod headers;
 mod interact;
@@ -49,7 +50,7 @@ use interact::{interact, move_transition_preview, preview_drag};
 use layout::new_track_at;
 pub(crate) use layout::reveal_playhead;
 use layout::video_row_tops;
-pub use layout::{Layout, Row, max_scroll, min_pps, scroll_to_reveal, timeline_extent, zoom_about};
+pub use layout::{Layout, Row, max_scroll, min_pps, scroll_to_reveal, timeline_extent, zoom_about, zoom_to};
 #[cfg(test)]
 pub(crate) use menus::{CLIP_MENU, EDIT_POINT_TYPES};
 use ruler::draw_top;
@@ -303,6 +304,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         empty_state(app, ui, rect);
         return;
     };
+    let place = app.workspaces.view.edit_bar_in(&app.ui.workspace);
+    let (bar, rect) = bar::split(rect, place);
+    if let Some(bar) = bar {
+        let names = app.workspaces.view.bar_names_in(&app.ui.workspace);
+        bar::show(app, ui, bar, seq, place, names);
+    }
     let rate = seq.settings.frame_rate;
     let header_w = app.ui.timeline.header_w;
     let content = Rect::from_min_max(pos2(rect.min.x + header_w, rect.min.y + TOP_H), pos2(rect.max.x - SCROLLBAR_H, rect.max.y - SCROLLBAR_H));
@@ -426,7 +433,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     }
 
     // ---- top block: timecode + toggles, ruler
-    draw_top(app, ui, rect, seq, &layout, &t, seq_id);
+    draw_top(app, ui, rect, seq, &layout, &t, seq_id, bar.is_some());
 
     // ---- playhead
     let ph = app.shown_playhead();
@@ -483,6 +490,9 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     super::timeline_automation::show(app, ui, seq, &layout, aclip);
     if cap_n > 0 {
         super::timeline_captions::interact(app, ui, seq, caption_area, &layout);
+    }
+    if place == crate::dock::EditBar::Below && bar.is_some() {
+        bar::floating_cuts(app, ui, seq, &layout);
     }
     let _ = TICKS_PER_SECOND;
 }

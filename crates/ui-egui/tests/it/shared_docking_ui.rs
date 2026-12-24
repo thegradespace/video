@@ -350,6 +350,7 @@ fn real_panel_drag_merges_splits_floats_and_redocks_without_editing_documents() 
 fn dropping_on_the_window_edge_docks_beside_the_whole_workspace() {
     let mut app = FilmcraftApp::new(Session::default());
     app.ui.dock = layout();
+    app.workspaces.view.side_menu = Some(false);
     let mut h = harness(vec2(1200.0, 760.0), app);
     for _ in 0..4 {
         step(&mut h);

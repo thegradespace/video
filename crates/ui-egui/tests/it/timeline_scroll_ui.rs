@@ -3,7 +3,7 @@
 //! wheel moves the tracks up and down, Cmd + wheel moves the Timeline sideways, Option + wheel
 //! zooms, and the view stops ten minutes past the end of the sequence.
 
-use crate::support::{Drive, builder, demo_session, driver, f32x4, launch, start};
+use crate::support::{Drive, builder, demo_session, driver, f32x4, launch, plain, start};
 use egui::CursorIcon;
 use filmcraft_ui_egui::panels::timeline::{max_scroll, timeline_extent};
 use serde_json::{Value, json};
@@ -49,7 +49,7 @@ impl Driver {
 
     /// The demo sequence with enough tracks to scroll both halves, at a known zoom.
     fn tall() -> Driver {
-        let mut d = Driver::demo();
+        let mut d = plain(Driver::demo());
         d.exec("sequence.addTracks", json!({"video": 12, "audio": 12}));
         d.ok("ui.set", json!({"timeline": {"pps": 50.0, "scroll": 4.0}}));
         d.frames(4);
