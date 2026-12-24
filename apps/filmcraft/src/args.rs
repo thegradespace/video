@@ -35,6 +35,26 @@ pub enum Cli {
     Version,
 }
 
+/// What a start without files shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Start {
+    Empty,
+    Home,
+    Recent(String),
+    Demo,
+}
+
+/// `flag`: `--demo` (true) or `--empty` (false), which win over `setting` (Settings ▸ General ▸ At
+/// Startup). The demo project opens only when it was asked for.
+pub fn start_with(flag: Option<bool>, setting: &str, recent: Option<String>) -> Start {
+    match (flag, setting) {
+        (Some(true), _) | (None, "demoProject") => Start::Demo,
+        (None, "home") => Start::Home,
+        (None, "openMostRecent") => recent.map_or(Start::Empty, Start::Recent),
+        _ => Start::Empty,
+    }
+}
+
 /// Options of a normal start.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Launch {
@@ -323,5 +343,18 @@ mod tests {
         assert!(parse_args(&["--graphics", "DEFAULT"]).is_err());
         assert!(parse_args(&["--graphics", &"x".repeat(1 << 16)]).is_err());
         assert!(USAGE.contains("--graphics"));
+    }
+
+    #[test]
+    fn a_plain_start_never_opens_the_demo_unless_asked() {
+        let recent = || Some("a.fcproj".to_string());
+        let default = filmcraft_engine::autosave::Preferences::default().general.at_startup;
+        assert_eq!(start_with(None, &default, recent()), Start::Empty);
+        assert_eq!(start_with(None, "openMostRecent", None), Start::Empty, "no recent project left on disk");
+        assert_eq!(start_with(None, "openMostRecent", recent()), Start::Recent("a.fcproj".into()));
+        assert_eq!(start_with(None, "home", recent()), Start::Home);
+        assert_eq!(start_with(None, "demoProject", recent()), Start::Demo);
+        assert_eq!(start_with(Some(true), "emptyProject", None), Start::Demo, "--demo");
+        assert_eq!(start_with(Some(false), "demoProject", None), Start::Empty, "--empty");
     }
 }

@@ -118,7 +118,8 @@ const fn float(min: f64, max: f64, decimals: usize, unit: &'static str) -> Kind 
     Kind::Float { min, max, decimals, unit }
 }
 
-const STARTUP: &[(&str, &str)] = &[("showHome", "Show Home"), ("openMostRecent", "Open Most Recent"), ("emptyProject", "Start with an Empty Project")];
+const STARTUP: &[(&str, &str)] =
+    &[("emptyProject", "Start with an Empty Project"), ("home", "Show Home"), ("openMostRecent", "Open Most Recent"), ("demoProject", "Open Demo Project")];
 
 const OPENING: &[(&str, &str)] = &[("showOpenDialog", "Show Open Dialog"), ("showHome", "Show Home")];
 
@@ -724,6 +725,13 @@ pub fn migrate(v: &mut Value) {
         // (filled in from defaults by serde). The v1 "Auto Save" dialog wrote integer seconds for
         // pre/postroll; v2 stores them as reals, which serde reads either way.
         m.insert("version".into(), json!(2));
+    }
+    // Up to 0.21.107 the default "Show Home" (`showHome`) opened the demo project instead. Nobody
+    // chose the demo by it, so it becomes the new default; the real Home page is `home`.
+    if let Some(s) = m.get_mut("general").and_then(|g| g.get_mut("atStartup"))
+        && s.as_str() == Some("showHome")
+    {
+        *s = json!("emptyProject");
     }
     // Files from before appearance modes had one Color Theme: keep showing it, as a fixed Dark or
     // Light mode, instead of switching established users to another theme or to Auto.

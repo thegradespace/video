@@ -4,8 +4,8 @@
 //! [project.fcproj | media files…]`; `--help` prints the options, `--version` the version. An
 //! unknown option is an error (exit code 2), not a file to open.
 //!
-//! Without a project, `--demo` or `--empty`, Settings ▸ General ▸ At Startup decides: Show Home
-//! (the demo project), Open Most Recent, or an empty project.
+//! Without a project, `--demo` or `--empty`, Settings ▸ General ▸ At Startup decides: an empty
+//! project (the default), Home, the most recent project, or the demo project.
 //!
 //! `--control <port>` (or `FILMCRAFT_CONTROL_PORT`) starts a localhost JSON-lines control server;
 //! `FILMCRAFT_CONTROL_TOKEN` is required (see `docs/control-protocol.md`).
@@ -558,25 +558,19 @@ fn app_creator(
         // voice-over recording reads the microphone through cpal
         session.voiceover.input = Some(Box::new(audio_in::CpalIn::new(&session.prefs.audio_hardware.device_class)));
         let (project, media) = args::project_and_media(&files);
+        let general = &session.prefs.general;
+        let recent = general.recent_projects.iter().find(|p| std::path::Path::new(p).exists()).cloned();
+        // Files given to open are the start: Home would cover them.
+        let start = if files.is_empty() { args::start_with(startup_flag.then_some(demo), &general.at_startup, recent) } else { args::Start::Empty };
         if let Some(p) = project {
             if let Err(e) = session.execute("file.open", json!({"path": p})) {
                 log::error!("{e}");
             }
-        } else if !startup_flag && session.prefs.general.at_startup == "openMostRecent" {
-            // Settings ▸ General ▸ At Startup ▸ Open Most Recent
-            let recent = session.prefs.general.recent_projects.iter().find(|p| std::path::Path::new(p).exists()).cloned();
-            match recent {
-                Some(p) => {
-                    if let Err(e) = session.execute("file.open", json!({"path": p})) {
-                        log::error!("{e}");
-                    }
-                }
-                None => {
-                    let _ = session.execute("file.openDemoProject", json!({}));
-                }
+        } else if let args::Start::Recent(p) = &start {
+            if let Err(e) = session.execute("file.open", json!({"path": p})) {
+                log::error!("{e}");
             }
-        } else if !startup_flag && session.prefs.general.at_startup == "emptyProject" {
-        } else if demo {
+        } else if start == args::Start::Demo {
             let _ = session.execute("file.openDemoProject", json!({}));
         }
         if !media.is_empty() {
@@ -593,6 +587,9 @@ fn app_creator(
         // Gradespace Video never asks for a newer release at start: new versions come from Gradespace.
         app.set_startup_update_check(false);
         app.adopt_layouts();
+        if start == args::Start::Home {
+            app.ui.mode = filmcraft_ui_egui::state::Mode::Import;
+        }
         if let Some(health) = session_notice {
             // Updated by ArtCraft Launcher, never by the stable updater.
             app.disable_updates();

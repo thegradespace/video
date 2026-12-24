@@ -539,3 +539,21 @@ fn unreadable_badge_says_why_on_hover() {
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// An empty start offers the user's own media, not the demo project.
+#[test]
+fn an_empty_timeline_offers_import_and_not_the_demo() {
+    let mut d = Driver::new(Session::default());
+    let asked = Arc::new(std::sync::Mutex::new(0));
+    let count = asked.clone();
+    d.app().hooks.pick_files = Some(Box::new(move |_| {
+        *count.lock().unwrap() += 1;
+        Vec::new()
+    }));
+    d.frames(6);
+    d.snapshot("empty-start");
+    d.click("timeline.import");
+    d.frames(6);
+    assert_eq!(*asked.lock().unwrap(), 1, "Import… opens the file picker once");
+    assert!(d.app().session.project.items.is_empty(), "nothing is added behind the user's back");
+}

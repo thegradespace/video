@@ -930,6 +930,22 @@ fn drop_import_to_timeline_is_in_the_settings_registry() {
 /// New users keep the dark Darkest theme (following the system is opt-in); a file saved before
 /// appearance modes keeps showing its Color Theme as a fixed Dark or Light mode.
 #[test]
+fn the_old_show_home_start_becomes_an_empty_project() {
+    let started = |v: &str| {
+        let mut p = json!({"version": 2, "general": {"atStartup": v}});
+        crate::settings::migrate(&mut p);
+        p["general"]["atStartup"].as_str().unwrap().to_string()
+    };
+    assert_eq!(started("showHome"), "emptyProject");
+    for kept in ["home", "openMostRecent", "demoProject", "emptyProject"] {
+        assert_eq!(started(kept), kept);
+    }
+    let mut old = json!({"general": {}});
+    crate::settings::migrate(&mut old);
+    assert!(old["general"].get("atStartup").is_none());
+}
+
+#[test]
 fn appearance_defaults_and_legacy_theme_migrate() {
     let a = Preferences::default().appearance;
     assert_eq!((a.appearance_mode.as_str(), a.dark_theme.as_str(), a.light_theme.as_str()), ("dark", "darkest", "light"));
