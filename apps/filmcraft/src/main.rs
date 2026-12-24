@@ -25,6 +25,8 @@
 
 mod app_nap;
 mod appearance;
+#[cfg(target_os = "macos")]
+mod apple_events;
 mod args;
 mod audio;
 mod audio_in;
@@ -345,12 +347,22 @@ fn main() -> eframe::Result {
     });
     // A panic in a FilmCraft started again for it saved the next mode for the next launch.
     let mut next_saved = false;
+    // Before the event loop: a Finder double-click that started the app is already on its way.
+    #[cfg(target_os = "macos")]
+    let apple_events = apple_events::AppleEvents::install();
     let started = loop {
         let mut options = native_options(launch.control_port.is_some());
         // Before eframe creates the wgpu instance (e.g. no OpenGL on Windows, see graphics.rs).
         graphics::apply(&mut options, graphics.mode(), backend_override);
         let app_created = Arc::new(AtomicBool::new(false));
-        let creator = app_creator(launch.clone(), graphics.clone(), Arc::clone(&app_created), session_notice.clone());
+        let creator = app_creator(
+            launch.clone(),
+            graphics.clone(),
+            Arc::clone(&app_created),
+            session_notice.clone(),
+            #[cfg(target_os = "macos")]
+            apple_events.inbox(),
+        );
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| eframe::run_native(filmcraft_ui_egui::os_window::name(), options, creator)));
         let app_created = app_created.load(Ordering::Relaxed);
         let result = match run {
@@ -506,6 +518,7 @@ fn app_creator(
     graphics: graphics::GraphicsStart,
     created: Arc<AtomicBool>,
     session_notice: Option<SessionNotice>,
+    #[cfg(target_os = "macos")] os_inbox: fmv_macos_events::Inbox,
 ) -> eframe::AppCreator<'static> {
     let Launch { control_port, control_input_only, files, demo, startup_flag, recover, data_dir, graphics: _ } = launch;
     Box::new(move |cc| {
@@ -693,6 +706,7 @@ fn app_creator(
             let (rx, update, text_menu) = native_menu::install(&app, cc.egui_ctx.clone());
             app.hooks.pick_color = Some(native_color::picker(text_menu));
             app.command_inbox = Some(rx);
+            app.hooks.os_requests = Some(apple_events::requests(os_inbox, &cc.egui_ctx));
             app.hooks.menu_changed = Some(update);
             app.ui.show_menu_bar = false;
         }

@@ -52,6 +52,27 @@ impl FilmcraftApp {
             self.command_inbox = Some(rx);
         }
     }
+
+    /// Files opened from Finder and quits from the Dock, handled as the window and the menu do:
+    /// both ask about unsaved changes first.
+    pub(super) fn logic_os_requests(&mut self, ctx: &egui::Context) {
+        let requests = self.hooks.os_requests.as_mut().map(|take| take()).unwrap_or_default();
+        for request in requests {
+            match request {
+                crate::OsRequest::Open(_) if self.control_input_only => {}
+                crate::OsRequest::Open(paths) => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    self.open_from_os(ctx, paths);
+                }
+                crate::OsRequest::Quit => {
+                    if let Err(e) = menus::activate_native(self, ctx, "app.quit") {
+                        self.ui.status = e;
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

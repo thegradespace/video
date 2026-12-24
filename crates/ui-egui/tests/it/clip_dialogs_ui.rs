@@ -779,6 +779,61 @@ impl Driver {
     fn path(&mut self) -> Option<String> {
         self.app().session.path.clone()
     }
+
+    /// What the OS asks of the running app, as Finder and the Dock do.
+    fn os_asks(&mut self, request: filmcraft_ui_egui::OsRequest) {
+        let mut requests = vec![request];
+        let quit = requests[0] == filmcraft_ui_egui::OsRequest::Quit;
+        self.app().hooks.os_requests = Some(Box::new(move || std::mem::take(&mut requests)));
+        self.frames(1);
+        let expected = if quit { egui::ViewportCommand::Close } else { egui::ViewportCommand::Focus };
+        assert!(self.sent(&expected), "{expected:?} was not sent");
+        self.frames(3);
+    }
+}
+
+/// A project double-clicked in Finder opens, asking about unsaved changes first; the project that
+/// is already open is left alone, and a quit from the Dock asks as the menu's does.
+#[test]
+fn a_project_opened_from_finder_opens_and_asks_about_unsaved_changes() {
+    use filmcraft_ui_egui::OsRequest;
+    let tmp = tempfile::tempdir().unwrap();
+    // the name macOS suggests: a dash and spaces
+    let file = tmp.path().join("Gradespace Video – Demo Project.fcproj");
+    let open = || OsRequest::Open(vec![file.to_string_lossy().into_owned()]);
+    let mut d = Driver::demo();
+    d.exec("file.saveCopy", json!({"path": file.to_string_lossy()}));
+
+    // over the untouched demo project, as when the double-click started the app: no question
+    let mut started = Driver::demo();
+    started.os_asks(open());
+    assert!(started.app().ui.clip_dialog.is_none());
+    assert!(started.path().is_some_and(|p| p.ends_with("Demo Project.fcproj")), "opened {:?}", started.path());
+
+    // the project that is already open keeps its unsaved changes, and nothing is asked
+    started.edit();
+    started.os_asks(open());
+    assert!(started.app().ui.clip_dialog.is_none());
+    assert!(started.app().session.is_dirty(), "its changes are kept");
+
+    // another project with unsaved changes: the prompt first
+    d.edit();
+    let before = d.path();
+    d.os_asks(open());
+    d.click("openProject.cancel");
+    assert_eq!(d.path(), before);
+    assert!(d.app().session.is_dirty());
+    d.os_asks(open());
+    d.click("openProject.dontSave");
+    assert!(d.path().is_some_and(|p| p.ends_with("Demo Project.fcproj")), "opened {:?}", d.path());
+
+    d.edit();
+    // a quit from the Dock asks the window to close, which is where the prompt comes from
+    d.os_asks(OsRequest::Quit);
+    assert!(!d.app().quit_confirmed && d.app().session.is_dirty(), "nothing is confirmed yet");
+    d.request_close();
+    d.frames(2);
+    assert!(d.has("quit.save") && d.has("quit.dontSave") && d.has("quit.cancel"));
 }
 
 /// #3843: a project file dropped on the window opens, as File ▸ Open does, instead of being

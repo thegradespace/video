@@ -86,6 +86,17 @@ impl FilmcraftApp {
         self.import_paths(ctx, paths, pointer);
     }
 
+    /// Files opened from Finder. A project that is already open stays as it is: opening it again
+    /// would reload it from disk.
+    pub(super) fn open_from_os(&mut self, ctx: &egui::Context, paths: Vec<String>) {
+        let real = |p: &str| std::fs::canonicalize(p).ok();
+        let open = self.session.path.as_deref().and_then(real);
+        if open.is_some() && paths.iter().find(|p| is_project_file(p)).is_some_and(|p| real(p) == open) {
+            return;
+        }
+        self.import_paths(ctx, paths, None);
+    }
+
     /// [`Self::import_dropped`] for the files at `paths`.
     fn import_paths(&mut self, ctx: &egui::Context, paths: Vec<String>, pointer: Option<(egui::Pos2, egui::ViewportId)>) {
         let paths: Vec<String> = paths.into_iter().filter(|p| std::path::Path::new(p).exists()).collect();
