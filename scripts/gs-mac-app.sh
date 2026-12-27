@@ -23,20 +23,21 @@ for bin in filmcraft filmcraft-cli; do
 done
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/Licences"
 cp "$TARGET/filmcraft" "$APP/Contents/MacOS/Gradespace Video"
 cp "$TARGET/filmcraft-cli" "$APP/Contents/MacOS/filmcraft-cli"
 cp "$ROOT/assets/app-icon/filmcraft.icns" "$APP/Contents/Resources/GradespaceVideo.icns"
 # The interface fonts built into the app are under the SIL Open Font License, which asks that its
 # text travels with them.
-cp "$ROOT"/assets/fonts/OFL-*.txt "$APP/Contents/Resources/"
+cp "$ROOT"/assets/fonts/OFL-*.txt "$APP/Contents/Resources/Licences/"
 # So are the fallback fonts of a build made with CRAFT_FONTS_DIR: one OFL-<family>.txt for each.
 if [[ -n "${CRAFT_FONTS_DIR:-}" ]]; then
   for f in "$CRAFT_FONTS_DIR"/fonts/*/OFL.txt; do
-    if [[ -f "$f" ]]; then cp "$f" "$APP/Contents/Resources/OFL-$(basename "$(dirname "$f")").txt"; fi
+    if [[ -f "$f" ]]; then cp "$f" "$APP/Contents/Resources/Licences/OFL-$(basename "$(dirname "$f")").txt"; fi
   done
 fi
-cp "$ROOT/NOTICE" "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$APP/Contents/Resources/"
+# Every licence the app must carry, in one folder: ours, and that of each package built into it.
+python3 "$ROOT/scripts/gs-licences.py" filmcraft,filmcraft-cli "$APP/Contents/Resources/Licences"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/${VERSION%%-*}/g" -e "s/@BUILD_SHA@/$SHA/g" \
   "$ROOT/packaging/macos/Info.plist.in" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
