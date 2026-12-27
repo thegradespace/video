@@ -555,6 +555,8 @@ fn app_creator(
                 log::warn!("auto-save and crash recovery unavailable: {e}");
             }
         }
+        // another program saving, moving or deleting the open project's file
+        session.enable_file_watch();
         // voice-over recording reads the microphone through cpal
         session.voiceover.input = Some(Box::new(audio_in::CpalIn::new(&session.prefs.audio_hardware.device_class)));
         let (project, media) = args::project_and_media(&files);

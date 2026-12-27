@@ -168,6 +168,7 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     uic!("mode.import", "Import", [], None),
     uic!("mode.edit", "Edit", [], None),
     uic!("mode.export", "Export", ["File", "Export"], Some("Cmd+M")),
+    uic!("help.privacy", "Help and Privacy", ["Help"], None),
     uic!("help.github", "Gradespace Video on GitHub", ["Help"], None),
     uic!("help.reportIssue", "Report an Issue…", ["Help"], None),
     uic!("help.revealLogFiles", "Reveal Log Files…", ["Help"], None),
@@ -669,6 +670,10 @@ pub fn invoke_command(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, mut
             let _ = crate::updates_ui::check(app);
             return Ok(serde_json::Value::Null);
         }
+        "help.privacy" => {
+            app.dialog = Some(crate::Dialog::Help);
+            return Ok(Value::Null);
+        }
         "app.about" => {
             app.dialog = Some(crate::Dialog::About);
             return Ok(Value::Null);
@@ -843,7 +848,8 @@ pub fn invoke_command(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, mut
     if let Err(e) = &r {
         app.ui.status = e.clone();
     }
-    if r.is_ok() {
+    let asked = r.as_ref().is_ok_and(|v| crate::file_bar::asked(app, v));
+    if r.is_ok() && !asked {
         let path = save_path.or_else(|| app.session.path.clone());
         if let Some(path) = path {
             saved_status(app, id, &path);

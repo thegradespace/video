@@ -60,6 +60,7 @@ mod legacy_dropdown;
 /// Thumbnail textures kept before the least recently used are freed (each is up to 320 px wide).
 const MAX_THUMB_TEXTURES: usize = 512;
 
+pub(crate) mod file_bar;
 pub mod frames;
 pub mod framework;
 pub mod graphics_notice;
@@ -132,6 +133,10 @@ pub enum Dialog {
     Recovery,
     /// "Are you sure you want to discard your changes?" (File ▸ Revert).
     RevertConfirm,
+    /// Save found that another program has written the project's file (`file_bar`).
+    FileChanged,
+    /// Help ▸ Help and Privacy: support, what goes online, licences, what's new (`panels::help`).
+    Help,
     /// Clip ▸ Audio Gain… (G).
     AudioGain,
     /// Sequence ▸ Delete Tracks….

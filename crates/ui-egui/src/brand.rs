@@ -32,6 +32,10 @@ pub const COPYRIGHT: &str =
 pub const SOURCE_URL: &str = "https://github.com/thegradespace/video";
 /// Where problems with this fork are reported.
 pub const ISSUES_URL: &str = "https://github.com/thegradespace/video/issues";
+/// Where each version and what changed in it is listed.
+pub const RELEASES_URL: &str = "https://github.com/thegradespace/video/releases";
+/// Where people write for help.
+pub const SUPPORT_EMAIL: &str = "support@thegradespace.com";
 /// Upstream's source.
 pub const UPSTREAM_URL: &str = "https://github.com/storytold/filmcraft";
 /// The bundle, desktop-entry and window id.
