@@ -65,7 +65,14 @@ impl FilmcraftApp {
             header::show(self, ui, header);
         }
         let status_h = if self.ui.show_status_bar { 20.0 } else { 0.0 };
-        let body = egui::Rect::from_min_max(egui::pos2(full.min.x + 1.0, header.max.y + 1.0), egui::pos2(full.max.x - 1.0, full.max.y - status_h - 2.0));
+        // What has happened to the project's file, between the header and the panels.
+        let mut top = header.max.y;
+        if let Some(state) = crate::file_bar::state(self) {
+            let bar = egui::Rect::from_min_size(egui::pos2(full.min.x, top), egui::vec2(full.width(), crate::file_bar::HEIGHT));
+            crate::file_bar::show(self, ui, bar, state);
+            top = bar.max.y;
+        }
+        let body = egui::Rect::from_min_max(egui::pos2(full.min.x + 1.0, top + 1.0), egui::pos2(full.max.x - 1.0, full.max.y - status_h - 2.0));
         match self.ui.mode {
             state::Mode::Edit => {
                 let mut dock = body;

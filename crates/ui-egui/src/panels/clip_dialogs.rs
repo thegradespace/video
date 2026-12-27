@@ -746,10 +746,18 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
         Some("save") => {
             if app.session.path.is_some() {
                 // the save failed: the prompt stays, with the reason in the status bar
-                if let Err(e) = app.session.execute("file.save", json!({})) {
-                    app.ui.status = e.to_string();
-                    app.ui.clip_dialog = Some(d);
-                    return;
+                match app.session.execute("file.save", json!({})) {
+                    // nothing was saved: the question about the file takes the prompt's place
+                    Ok(saved) if crate::file_bar::asked(app, &saved) => {
+                        app.ui.clip_dialog = None;
+                        return;
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        app.ui.status = e.to_string();
+                        app.ui.clip_dialog = Some(d);
+                        return;
+                    }
                 }
                 leave(app, ctx, &d);
                 return;

@@ -22,6 +22,7 @@ pub mod desk;
 pub mod doc_path;
 pub mod essential_sound;
 pub mod export_tools;
+pub mod file_watch;
 pub mod frame_still;
 pub mod graphic_templates;
 pub mod graphics;
@@ -551,6 +552,8 @@ pub struct Session {
     pub prefs_path: Option<std::path::PathBuf>,
     /// Auto-save ring + crash-recovery journal (native frontends start it; None = off).
     pub persistence: Option<autosave::Persistence>,
+    /// What happens to the file at `path` outside this app (native frontends turn it on).
+    pub file_watch: file_watch::FileWatch,
     /// Schema version of the file at `path` as found on disk (older = upgraded on load; the first
     /// save over it keeps a backup of the original).
     pub loaded_schema: u32,
@@ -676,6 +679,7 @@ impl Session {
             prefs: Default::default(),
             prefs_path: None,
             persistence: None,
+            file_watch: Default::default(),
             loaded_schema: filmcraft_format::SCHEMA_VERSION,
             previews: Arc::new(previews::PreviewStore::temp()),
             mixrec: Default::default(),
@@ -770,12 +774,12 @@ impl Session {
     pub fn sync_persistence(&mut self) {
         let dirty = self.is_dirty();
         let Some(p) = self.persistence.as_mut() else { return };
-        let cur = autosave::Sent { revision: self.revision, saved_revision: self.saved_revision, path: self.path.clone() };
+        let cur = autosave::Sent { revision: self.revision, saved_revision: self.saved_revision, path: self.path.clone(), disk: self.file_watch.disk };
         if p.last_sent.as_ref() == Some(&cur) {
             return;
         }
         if dirty {
-            p.send_dirty(self.project.clone(), self.media.clone(), self.revision, self.path.clone());
+            p.send_dirty(self.project.clone(), self.media.clone(), self.revision, self.path.clone(), self.file_watch.disk);
         } else {
             p.send_clean();
         }
@@ -791,13 +795,14 @@ impl Session {
         desk::poll(self);
         export_tools::pump_queue(self, false);
         panels::log_jobs(self);
-        let Some(p) = self.persistence.as_mut() else { return };
-        for ev in p.drain_events() {
+        let events = self.persistence.as_mut().map(autosave::Persistence::drain_events).unwrap_or_default();
+        for ev in events {
             match ev {
-                autosave::WorkerEvent::SavedProject { path, revision }
-                    if self.path.as_deref() == Some(path.as_str()) && revision > self.saved_revision && revision <= self.revision =>
-                {
-                    self.saved_revision = revision;
+                autosave::WorkerEvent::SavedProject { path, revision, disk } if self.path.as_deref() == Some(path.as_str()) => {
+                    self.file_watch.settled(disk);
+                    if revision > self.saved_revision && revision <= self.revision {
+                        self.saved_revision = revision;
+                    }
                 }
                 autosave::WorkerEvent::Error(m) => {
                     self.log.push(panels::Level::Error, "autosave", m.clone());
@@ -806,6 +811,8 @@ impl Session {
                 _ => {}
             }
         }
+        // After the worker's own saves, so they are never taken for somebody else's.
+        self.poll_file();
         self.sync_persistence();
     }
 
@@ -1450,6 +1457,8 @@ mod explicit_targets_tests;
 mod export_tests;
 #[cfg(test)]
 mod file_tests;
+#[cfg(test)]
+mod file_watch_tests;
 #[cfg(test)]
 mod gap_selection_tests;
 #[cfg(test)]

@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use web_time::{Instant, SystemTime, UNIX_EPOCH};
 
+use crate::file_watch::{FileStamp, file_stamp};
 use crate::settings;
 
 // ------------------------------------------------------------------ preferences
@@ -638,6 +639,8 @@ pub struct JournalMeta {
     pub project_path: Option<String>,
     pub generator: String,
     pub bytes: usize,
+    /// How the project file looked when this session last read or wrote it.
+    pub disk: Option<FileStamp>,
     /// True when the app was closed normally while changes were unsaved (no crash).
     pub clean_exit: bool,
 }
@@ -734,6 +737,7 @@ pub(crate) struct Sent {
     pub revision: u64,
     pub saved_revision: u64,
     pub path: Option<String>,
+    pub disk: Option<FileStamp>,
 }
 
 struct Snapshot {
@@ -742,6 +746,8 @@ struct Snapshot {
     media: Arc<crate::MediaPool>,
     revision: u64,
     path: Option<String>,
+    /// How the file at `path` looked when this session last read or wrote it.
+    disk: Option<FileStamp>,
 }
 
 enum Msg {
@@ -777,6 +783,8 @@ pub enum WorkerEvent {
     SavedProject {
         path: String,
         revision: u64,
+        /// How the file looks now.
+        disk: Option<FileStamp>,
     },
     Error(String),
 }
@@ -865,6 +873,7 @@ impl Persistence {
             first_pending: None,
             last_change: Instant::now(),
             next_autosave: Instant::now(),
+            own_save: None,
             meta: JournalMeta { pid, started_unix: started, generator: filmcraft_format::generator(), ..Default::default() },
         };
         w.next_autosave = Instant::now() + w.autosave_interval();
@@ -889,8 +898,8 @@ impl Persistence {
         })
     }
 
-    pub(crate) fn send_dirty(&self, project: Arc<Project>, media: Arc<crate::MediaPool>, revision: u64, path: Option<String>) {
-        self.send(Msg::Dirty(Snapshot { project, media, revision, path }));
+    pub(crate) fn send_dirty(&self, project: Arc<Project>, media: Arc<crate::MediaPool>, revision: u64, path: Option<String>, disk: Option<FileStamp>) {
+        self.send(Msg::Dirty(Snapshot { project, media, revision, path, disk }));
     }
 
     pub(crate) fn send_clean(&self) {
@@ -1043,6 +1052,8 @@ struct Worker {
     first_pending: Option<Instant>,
     last_change: Instant,
     next_autosave: Instant,
+    /// How the project file looked after this worker last wrote it.
+    own_save: Option<FileStamp>,
     meta: JournalMeta,
 }
 
@@ -1147,6 +1158,7 @@ impl Worker {
         meta.revision = s.revision;
         meta.project_name = s.project.name.clone();
         meta.project_path = s.path.clone();
+        meta.disk = s.disk;
         meta.bytes = bytes.len();
         // Snapshot first, then the meta that makes it a candidate.
         let r = filmcraft_format::atomic_write(&self.session_dir.join(SNAPSHOT), &bytes)
@@ -1208,11 +1220,14 @@ impl Worker {
                 let _ = self.events.send(WorkerEvent::AutoSaved { path: path.clone(), revision: s.revision, unix, serialize_ms, write_ms, bytes: bytes.len() });
                 if self.prefs.save_current_project
                     && let Some(p) = &s.path
+                    // Somebody else's version, or a file that was deleted or moved, is left for Save to ask about.
+                    && file_stamp(Path::new(p)).is_some_and(|now| Some(now) == s.disk || Some(now) == self.own_save)
                 {
                     let stored = crate::doc_path::project_for_document(&s.project, Some(p.as_str()), |x| s.media.follow(x));
                     match filmcraft_format::atomic_write(Path::new(p), &filmcraft_format::encode(&stored, false)) {
                         Ok(()) => {
-                            let _ = self.events.send(WorkerEvent::SavedProject { path: p.clone(), revision: s.revision });
+                            self.own_save = file_stamp(Path::new(p));
+                            let _ = self.events.send(WorkerEvent::SavedProject { path: p.clone(), revision: s.revision, disk: self.own_save });
                         }
                         Err(e) => self.error(format!("saving {p}: {e}")),
                     }

@@ -36,6 +36,7 @@ pub fn menu_hint(command: &str) -> Option<String> {
             "help.revealLogFiles" => tl!("Saves this session's log and shows it in your file manager."),
             "help.systemCompatibilityReport" => tl!("Shows a report on this computer."),
             "app.about" => tl!("Shows the version, community links and credits in a FilmCraft window."),
+            "help.privacy" => "Says how to get help, what goes online and whose work is inside.",
             // Gradespace Video does not update itself (`updates_ui::gradespace_check`).
             "app.checkForUpdates" => "Says where new versions come from.",
             _ => return None,

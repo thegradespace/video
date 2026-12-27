@@ -2001,8 +2001,14 @@ fn build() -> Vec<CommandSpec> {
         cmd!("file.importAaf", "Import AAF…", [], None, r#"{"path":str,"bin":binId?}"#, always, |s, p| {
             crate::aaf_omf::import_document(s, p, "file.importAaf")
         }),
-        cmd!("file.save", "Save", ["File"], Some("Cmd+S"), r#"{"path":str?}"#, always, |s, p| {
+        cmd!("file.save", "Save", ["File"], Some("Cmd+S"), r#"{"path":str?,"overwrite":bool?}"#, always, |s, p| {
             let path = str_p(p, "path").map(str::to_string).or_else(|| s.path.clone()).ok_or_else(|| bad("file.save", "no path (use Save As)"))?;
+            // Nothing is written until the person has answered (`file.settleChange`).
+            if !bool_p(p, "overwrite").unwrap_or(false)
+                && let Some(ask) = s.save_question(&path)
+            {
+                return Ok(json!({"path": path, "ask": ask}));
+            }
             write_project(s, &path, true)
         }),
         cmd!("file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), r#"{"path":str}"#, always, |s, p| {
@@ -2026,6 +2032,9 @@ fn build() -> Vec<CommandSpec> {
         cmd!("file.open", "Open Project…", ["File"], Some("Cmd+O"), r#"{"path":str}"#, always, |s, p| {
             let path = str_p(p, "path").ok_or_else(|| bad("file.open", "need `path`"))?.to_string();
             open_project(s, &path)
+        }),
+        cmd!("file.settleChange", "Settle a Changed Project File", [], None, r#"{"keep":"mine|theirs|both"}"#, has_saved_path, |s, p| {
+            crate::file_watch::settle_change(s, str_p(p, "keep"))
         }),
         cmd!("file.recover", "Recover Unsaved Changes…", ["File"], None, r#"{"id":str?}"#, has_recovery, |s, p| recover(s, str_p(p, "id"))),
         cmd!("file.discardRecovery", "Discard Unsaved Changes", [], None, r#"{"id":str?,"all":bool?}"#, has_recovery, |s, p| {
@@ -5428,6 +5437,7 @@ fn write_project(s: &mut Session, path: &str, adopt: bool) -> Result<Value> {
     s.services.write_file(path, &bytes).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     if adopt {
         s.path = Some(path.to_string());
+        s.file_watch.settled(crate::file_watch::file_stamp(std::path::Path::new(path)));
         s.previews_follow_path();
         s.note_recent_project();
         s.saved_revision = s.revision;
@@ -5469,6 +5479,7 @@ pub(crate) fn install_project(s: &mut Session, mut proj: filmcraft_project::Proj
         s.previews.set_dir(Some(crate::project_tools::previews_dir_for(&s.project, p, &s.prefs.auto_save.scratch_folders)));
     }
     s.path = path;
+    s.file_watch.settled(None);
     s.revision += 1;
     // A recovered project is unsaved: its saved revision is one that never existed.
     s.saved_revision = if clean { s.revision } else { 0 };
@@ -5478,11 +5489,14 @@ pub(crate) fn install_project(s: &mut Session, mut proj: filmcraft_project::Proj
 }
 
 fn open_project(s: &mut Session, path: &str) -> Result<Value> {
+    // Before the read: a write that lands during it then shows as a change.
+    let disk = crate::file_watch::file_stamp(std::path::Path::new(path));
     let bytes = s.services.read_file_bounded(path, filmcraft_format::MAX_PROJECT_BYTES).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     let loaded = filmcraft_format::decode(&bytes).map_err(|e| EngineError::Other(format!("{path}: {}", filmcraft_format::error_text(&e))))?;
     let (from, migrated) = (loaded.schema_version, loaded.migrated());
     crate::masks::discard_jobs(s);
     install_project(s, loaded.project, Some(path.to_string()), true);
+    s.file_watch.settled(disk);
     if let Some(view) = loaded.view.filter(|_| s.prefs.timeline.restore_open_sequences) {
         s.restore_project_view(view);
     }
@@ -5510,6 +5524,10 @@ fn recover(s: &mut Session, id: Option<&str>) -> Result<Value> {
     let saved_at = per.local_time(c.meta.saved_unix);
     let loaded = crate::autosave::load_candidate(&c).map_err(EngineError::Other)?;
     install_project(s, loaded.project, c.meta.project_path.clone(), false);
+    // The saved file as the lost run knew it, so a version somebody saved since still shows.
+    let disk = c.meta.disk.or_else(|| c.meta.project_path.as_deref().and_then(|p| crate::file_watch::file_stamp(std::path::Path::new(p))));
+    s.file_watch.settled(disk);
+    s.file_watch.recovered = Some(c.meta.saved_unix);
     if let Some(seq) = s.state.active_sequence {
         s.events.push(crate::Event::OpenSequence(seq));
     }

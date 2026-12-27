@@ -25,6 +25,7 @@ mod essential_sound_ui;
 mod every_button_ui;
 mod export_menu_ui;
 mod export_ui;
+mod file_bar_ui;
 mod frame_export_ui;
 mod generate_ui;
 mod graphics_handles_ui;
