@@ -1,0 +1,88 @@
+name: Gradespace installers (unsigned, for checking)
+
+# Builds the Windows installer, installs it, starts the app and removes it again, and keeps the
+# files as run artifacts for 7 days. It signs nothing, publishes no release and uses no secrets.
+on:
+  push:
+    branches: [gradespace, windows-build]
+    paths: ["packaging/windows/**", "assets/app-icon/**", "Cargo.toml", "Cargo.lock", ".github/workflows/gs-installers.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gs-installers-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  windows:
+    name: Windows installer (x64)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same fonts, at the same commit, as our Mac build.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: b076417b5880bd4154bd22f00695b1d28c6bea83
+          path: craft-fonts
+          persist-credentials: false
+      - name: Require the fonts
+        run: |
+          "CRAFT_FONTS_DIR=$env:GITHUB_WORKSPACE\craft-fonts" >> $env:GITHUB_ENV
+          "CRAFT_FONTS_REQUIRED=1" >> $env:GITHUB_ENV
+      - uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+      - name: Install WiX and the extensions the installer names
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed.' }
+          $policy = Get-Content -Raw -LiteralPath packaging/windows/install-policy.json | ConvertFrom-Json
+          foreach ($extension in @($policy.extensions)) {
+            wix extension add -g "WixToolset.$extension.wixext/5.0.2"
+            if ($LASTEXITCODE -ne 0) { throw "WiX extension $extension installation failed." }
+          }
+      - name: Check the installation policy (names, folders, upgrade code)
+        run: ./packaging/windows/test-install-policy.ps1 -OutputDirectory (Join-Path $env:RUNNER_TEMP 'gs-install-policy-tests')
+      - name: Build the installer and the portable zip (unsigned)
+        run: ./packaging/windows/package.ps1 -Arch x64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gradespace-video-windows-x64-unsigned
+          path: dist/release/*
+          retention-days: 7
+      - name: Install it, start it and remove it
+        run: |
+          $msi = (Get-Item dist/release/*.msi).FullName
+          $run = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "`"$env:RUNNER_TEMP\install.log`""
+          if ($run.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log" -Tail 60; throw "Install failed: $($run.ExitCode)" }
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+            Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'Gradespace Video' }
+          if (-not $entry) { throw 'Windows does not list Gradespace Video as installed.' }
+          Write-Output "Listed as: $($entry.DisplayName) $($entry.DisplayVersion) by $($entry.Publisher)"
+          if ($entry.Publisher -ne 'Gradespace Ltd') { throw 'The publisher is not Gradespace Ltd.' }
+          $exe = @("$env:LOCALAPPDATA\Programs\Gradespace\Gradespace Video\filmcraft.exe", "$env:ProgramFiles\Gradespace\Gradespace Video\filmcraft.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) { throw 'The program is not in the Gradespace folder.' }
+          Write-Output "Program: $exe"
+          $app = Start-Process $exe -PassThru
+          Start-Sleep -Seconds 20
+          $app.Refresh()
+          if ($app.HasExited) { Write-Output "::warning::Gradespace Video closed by itself with code $($app.ExitCode). This machine has no graphics card, so check it on a real PC." }
+          else { Write-Output "Still open after 20 seconds. Window title: $($app.MainWindowTitle)"; Stop-Process -Id $app.Id -Force; Start-Sleep -Seconds 2 }
+          $remove = Start-Process msiexec -Wait -PassThru -ArgumentList '/x', "`"$msi`"", '/qn', '/norestart'
+          if ($remove.ExitCode -ne 0) { throw "Uninstall failed: $($remove.ExitCode)" }
+          if (Test-Path $exe) { throw 'The program is still there after uninstalling.' }
+          Write-Output 'Uninstalled cleanly.'
