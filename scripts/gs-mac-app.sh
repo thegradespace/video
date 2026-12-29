@@ -3,7 +3,8 @@
 #
 #   scripts/gs-mac-app.sh [OUT_DIR]      default OUT_DIR: dist/
 #
-# Needs the release binaries already built (cargo build --release -p filmcraft -p filmcraft-cli).
+# Needs the release binaries already built (cargo build --release -p filmcraft
+# -p filmcraft-cli --features filmcraft/whisper; the Assistant needs whisper to hear speech).
 # By default the app is ad-hoc signed, so it runs on the Mac that built it and nowhere else. Set
 # GS_SIGN_IDENTITY="Developer ID Application: ..." to sign it with the Developer ID certificate
 # instead. Other Macs still warn until the app is also notarised, which uploads it to Apple and is

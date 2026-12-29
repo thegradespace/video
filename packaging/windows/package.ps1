@@ -79,8 +79,9 @@ if (-not $SkipBuild) {
   [Environment]::SetEnvironmentVariable($flagVar, '-C target-feature=+crt-static')
   # Fail the build (rather than warn) if the icon/VERSIONINFO can't be embedded.
   $env:FILMCRAFT_REQUIRE_WINRES = '1'
-  # The same features as our Mac build (scripts/gs-mac-app.sh), so without upstream's Kokoro voices.
-  Invoke-Native "cargo build ($Target)" { cargo build --release --locked -p filmcraft -p filmcraft-cli --target $Target }
+  # The same features as our Mac build (scripts/gs-mac-app.sh), so with speech-to-text for the Assistant and
+  # without upstream's Kokoro voices.
+  Invoke-Native "cargo build ($Target)" { cargo build --release --locked -p filmcraft -p filmcraft-cli --features filmcraft/whisper --target $Target }
 }
 
 $Bin = Join-Path $TargetDir "$Target\release"
