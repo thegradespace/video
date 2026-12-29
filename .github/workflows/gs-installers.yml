@@ -1,10 +1,14 @@
-name: Gradespace installers (unsigned, for checking)
+name: Gradespace installers
 
 # Builds the Windows installer, installs it, starts the app and removes it again, and keeps the
-# files as run artifacts for 7 days. It signs nothing, publishes no release and uses no secrets.
+# files as run artifacts for 7 days. It publishes no release. The `windows` job compiles without
+# any secret; `windows-signed` then signs what it built as GRADESPACE LTD. The signing key lives in
+# the `windows-signing` environment, which only named branches can open, never in repository
+# secrets: upstream's release.yml passes repository secrets of the same names to a workflow
+# outside this account.
 on:
   push:
-    branches: [gradespace, windows-build]
+    branches: [gradespace, windows-build, sign-windows]
     paths: ["packaging/windows/**", "assets/app-icon/**", "Cargo.toml", "Cargo.lock", ".github/workflows/gs-installers.yml"]
   workflow_dispatch:
 
@@ -65,6 +69,121 @@ jobs:
           path: dist/release/*
           retention-days: 7
       - name: Install it, start it and remove it
+        run: |
+          $msi = (Get-Item dist/release/*.msi).FullName
+          $run = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "`"$env:RUNNER_TEMP\install.log`""
+          if ($run.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\install.log" -Tail 60; throw "Install failed: $($run.ExitCode)" }
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+            Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'Gradespace Video' }
+          if (-not $entry) { throw 'Windows does not list Gradespace Video as installed.' }
+          Write-Output "Listed as: $($entry.DisplayName) $($entry.DisplayVersion) by $($entry.Publisher)"
+          if ($entry.Publisher -ne 'Gradespace Ltd') { throw 'The publisher is not Gradespace Ltd.' }
+          $exe = @("$env:LOCALAPPDATA\Programs\Gradespace\Gradespace Video\filmcraft.exe", "$env:ProgramFiles\Gradespace\Gradespace Video\filmcraft.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) { throw 'The program is not in the Gradespace folder.' }
+          Write-Output "Program: $exe"
+          $app = Start-Process $exe -PassThru
+          Start-Sleep -Seconds 20
+          $app.Refresh()
+          if ($app.HasExited) { Write-Output "::warning::Gradespace Video closed by itself with code $($app.ExitCode). This machine has no graphics card, so check it on a real PC." }
+          else { Write-Output "Still open after 20 seconds. Window title: $($app.MainWindowTitle)"; Stop-Process -Id $app.Id -Force; Start-Sleep -Seconds 2 }
+          $remove = Start-Process msiexec -Wait -PassThru -ArgumentList '/x', "`"$msi`"", '/qn', '/norestart'
+          if ($remove.ExitCode -ne 0) { throw "Uninstall failed: $($remove.ExitCode)" }
+          if (Test-Path $exe) { throw 'The program is still there after uninstalling.' }
+          Write-Output 'Uninstalled cleanly.'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64-programs
+          # The repository root keeps the paths; NOTICE is only there to pin that root.
+          path: |
+            NOTICE
+            target/x86_64-pc-windows-msvc/release/filmcraft.exe
+            target/x86_64-pc-windows-msvc/release/filmcraft-cli.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  # Compiles nothing and uses only GitHub's own actions, so no outside code runs beside the key.
+  windows-signed:
+    name: Signed Windows installer (x64)
+    needs: windows
+    runs-on: windows-latest
+    environment: windows-signing
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # package.ps1 -SkipBuild copies the font licences from here into the installer and the zip.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-fonts
+          ref: b076417b5880bd4154bd22f00695b1d28c6bea83
+          path: craft-fonts
+          persist-credentials: false
+      - name: Point the packaging at the fonts
+        run: |
+          "CRAFT_FONTS_DIR=$env:GITHUB_WORKSPACE\craft-fonts" >> $env:GITHUB_ENV
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-x64-programs
+      - name: Install WiX and the extensions the installer names
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed.' }
+          $policy = Get-Content -Raw -LiteralPath packaging/windows/install-policy.json | ConvertFrom-Json
+          foreach ($extension in @($policy.extensions)) {
+            wix extension add -g "WixToolset.$extension.wixext/5.0.2"
+            if ($LASTEXITCODE -ne 0) { throw "WiX extension $extension installation failed." }
+          }
+      - name: Sign the programs
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: https://neu.codesigning.azure.net/
+          AZURE_SIGNING_ACCOUNT: gradespace-signing
+          AZURE_CERT_PROFILE: gradespace-ide
+        run: ./packaging/windows/sign.ps1 -Required target/x86_64-pc-windows-msvc/release/filmcraft.exe target/x86_64-pc-windows-msvc/release/filmcraft-cli.exe
+      # No key here: package.ps1 warns that it leaves the files as they are, already signed.
+      - name: Build the installer and the portable zip around the signed programs
+        run: ./packaging/windows/package.ps1 -Arch x64 -SkipBuild
+      - name: Sign the installer
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: https://neu.codesigning.azure.net/
+          AZURE_SIGNING_ACCOUNT: gradespace-signing
+          AZURE_CERT_PROFILE: gradespace-ide
+        run: ./packaging/windows/sign.ps1 -Required (Get-Item dist/release/*.msi).FullName
+      - name: Check every signature, its owner and its timestamp
+        run: |
+          Expand-Archive (Get-Item dist/release/*-portable.zip).FullName "$env:RUNNER_TEMP/portable"
+          $msi = (Get-Item dist/release/*.msi).FullName
+          $unpack = Start-Process msiexec -Wait -PassThru -ArgumentList '/a', "`"$msi`"", '/qn', "TARGETDIR=`"$env:RUNNER_TEMP\installed`""
+          if ($unpack.ExitCode -ne 0) { throw "Could not unpack the installer: $($unpack.ExitCode)" }
+          foreach ($dir in "$env:RUNNER_TEMP/portable", "$env:RUNNER_TEMP/installed") {
+            $licences = @(Get-ChildItem $dir -Recurse -Filter 'OFL-*.txt')
+            if ($licences.Count -eq 0) { throw "No font licences (OFL-*.txt) in $dir" }
+            Write-Output "$($licences.Count) font licences in $dir"
+          }
+          $files = @(Get-Item $msi) + @(Get-ChildItem "$env:RUNNER_TEMP/portable", "$env:RUNNER_TEMP/installed" -Recurse -Filter *.exe)
+          if ($files.Count -ne 5) { throw "Expected the installer and two copies of 2 programs, found $($files.Count): $($files.FullName -join ', ')" }
+          foreach ($file in $files) {
+            $s = Get-AuthenticodeSignature -LiteralPath $file.FullName
+            if ($s.Status -ne 'Valid') { throw "$($file.Name): signature is $($s.Status)" }
+            if ($s.SignerCertificate.Subject -notmatch '(^|, )CN=GRADESPACE LTD(,|$)') { throw "$($file.Name): signed by $($s.SignerCertificate.Subject)" }
+            if (-not $s.TimeStamperCertificate) { throw "$($file.Name): no timestamp" }
+            Write-Output "ok $($file.FullName)"
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gradespace-video-windows-x64-signed
+          path: dist/release/*
+          retention-days: 7
+      - name: Install the signed installer, start it and remove it
         run: |
           $msi = (Get-Item dist/release/*.msi).FullName
           $run = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$msi`"", '/qn', '/norestart', '/l*v', "`"$env:RUNNER_TEMP\install.log`""
