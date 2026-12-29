@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::*;
 
 fn clip(id: &str, name: &str, what: What, end: f64) -> Clip {
-    Clip { id: id.into(), name: name.into(), what, track: "V1".into(), start: 0.0, end, heard: true }
+    Clip { id: id.into(), name: name.into(), what, track: "V1".into(), start: 0.0, end, heard: Some((0.0, end)) }
 }
 
 fn film() -> Material {

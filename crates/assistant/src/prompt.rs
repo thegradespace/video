@@ -33,7 +33,7 @@ const RULES: &str = "Rules for changes:\n\
 - Use only the clip ids you are given.\n\
 - Cut where a sentence or a word ends, never inside a word. The times of words are good to about a tenth of a second. Speaker labels come from the sound alone and can be a few seconds late or wrong at a change of speaker: check them against what is said and the stills.\n\
 - When switching cameras, show whoever is speaking, use a camera that shows several people for pauses, laughter and quick exchanges, and hold a shot for at least 2 seconds unless the person wants it faster. List every shot from the start of the film to its end. The first shot starts at 0.\n\
-- If more than one camera is marked as heard, everything said is heard twice: add a speech_from change for the camera that is best heard.\n\
+- Each camera's line says when it is heard. When those times follow on from each other, the app has already chosen the clearest camera and filled in what it missed from another: leave the sound alone unless the person asks. When they overlap, everything is heard twice: add a speech_from change for one camera.\n\
 - You see single pictures, not movement. If you are not sure who is speaking or what a camera shows, say so in `say`.\n\
 - `title` is the change in at most eight words, starting with a verb. `why` is one short sentence on what it does, with the reason when it is not plain.\n\
 - One change is one idea the person would tick or untick as a whole: all the shots of a camera switch are one change, so are all the pauses taken out.\n\
@@ -43,7 +43,7 @@ const RULES: &str = "Rules for changes:\n\
 
 const KINDS: &str = "Kinds of change, with the fields each one uses:\n\
 - angles: `shots`, a list of {at, clip}. Switches between cameras. Only for clips listed as cameras.\n\
-- speech_from: `clip`. Uses this camera's sound for the whole film and silences the other cameras.\n\
+- speech_from: `clip`. Uses this camera's sound and silences the other cameras. Where it recorded nothing, the app fills in from another camera.\n\
 - remove: `ranges`, a list of {from, to}. Takes these times out of the whole film and closes the gaps. Use it for pauses, mistakes, and for a shorter version.\n\
 - title: `text`, `from`, `to`, `place` (middle, lower or top). Words on the picture. At most 60 characters a line and two lines.\n\
 - captions: no fields. Captions for everything that is said.\n\
@@ -73,7 +73,13 @@ fn clip_line(c: &Clip) -> String {
     if matches!(c.what, What::File { .. }) {
         let _ = write!(s, ", {} s long", clock(c.end - c.start));
     } else {
-        let _ = write!(s, ", track {}, {} to {}, {}", c.track, clock(c.start), clock(c.end), if c.heard { "heard" } else { "silent" });
+        let _ = write!(s, ", track {}, {} to {}, ", c.track, clock(c.start), clock(c.end));
+        match c.heard {
+            Some((a, b)) => {
+                let _ = write!(s, "heard {} to {}", clock(a), clock(b));
+            }
+            None => s.push_str("silent"),
+        }
     }
     s
 }

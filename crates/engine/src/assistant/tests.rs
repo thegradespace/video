@@ -53,6 +53,14 @@ fn apply(s: &mut Session, study: &Study, edits: &[Edit]) {
     land(s, study, &done, "Assistant").unwrap();
 }
 
+/// Exactly one camera is heard at every moment: two would echo, none would lose what was said.
+fn one_voice_throughout(q: &Sequence) {
+    let mut on: Vec<TimeRange> = q.audio_tracks.iter().flat_map(|t| &t.items).filter(|i| i.enabled).map(|i| i.range()).collect();
+    on.sort_by_key(|r| r.start);
+    assert_eq!((on[0].start, on[on.len() - 1].end()), (Tick::ZERO, q.duration()));
+    assert!(on.windows(2).all(|w| w[0].end() == w[1].start), "{on:?}");
+}
+
 #[test]
 fn cameras_are_lined_up_by_their_sound_on_a_copy() {
     let Some(s) = two_cameras() else { return };
@@ -68,8 +76,7 @@ fn cameras_are_lined_up_by_their_sound_on_a_copy() {
     let late = b.start - a.start;
     assert!((late - Tick::from_units(121_234, 48_000)).abs() <= rate.frame_duration(), "{late:?}");
     assert_eq!(q.audio_tracks[1].items[0].start, b.start, "the sound moves with its picture");
-    let on = q.audio_tracks.iter().flat_map(|t| &t.items).filter(|i| i.enabled).count();
-    assert_eq!(on, 1, "only one camera is heard, or everyone would echo");
+    one_voice_throughout(q);
 
     let m = study.material();
     assert_eq!(m.clips.iter().filter(|c| c.what == What::Camera).count(), 2);
@@ -106,6 +113,19 @@ fn the_camera_switch_is_in_step_and_goes_back_in_one_undo() {
 }
 
 #[test]
+fn either_camera_can_be_the_one_heard() {
+    let Some(mut s) = two_cameras() else { return };
+    for name in ["camB", "camA", "camB"] {
+        let study = look(&s);
+        apply(&mut s, &study, &[Edit::SpeechFrom(id_of(&study, name))]);
+        let q = s.active_sequence().unwrap();
+        one_voice_throughout(q);
+        let longest = q.audio_tracks.iter().flat_map(|t| &t.items).filter(|i| i.enabled).max_by_key(|i| i.duration).unwrap();
+        assert!(longest.name.starts_with(name), "{name}: {}", longest.name);
+    }
+}
+
+#[test]
 fn a_second_camera_switch_replaces_the_first() {
     let Some(mut s) = two_cameras() else { return };
     let study = look(&s);
@@ -138,8 +158,14 @@ fn cutting_shortens_every_track_and_keeps_them_in_step() {
     let q = s.active_sequence().unwrap();
     assert_eq!(long - q.duration(), Tick(5 * TICKS_PER_SECOND / 2));
     for (v, a) in q.video_tracks.iter().zip(&q.audio_tracks) {
-        let at = |t: &Track| t.items.iter().map(|i| (i.start, i.duration, i.source_in)).collect::<Vec<_>>();
-        assert_eq!(at(v), at(a));
+        // the sound may be in more pieces than the picture, each in step with it
+        for i in &a.items {
+            let shown = v.item_at(i.start).unwrap();
+            assert!(i.end() <= shown.end());
+            assert_eq!(i.source_in - i.start, shown.source_in - shown.start);
+        }
+        let long = |t: &Track| t.items.iter().map(|i| i.duration.0).sum::<i64>();
+        assert_eq!(long(v), long(a));
     }
     assert_eq!(q.caption_tracks.len(), 1);
     let faded = |t: &Track| t.transitions.iter().filter(|x| x.from.is_none() != x.to.is_none()).count();

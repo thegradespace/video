@@ -64,7 +64,11 @@ fn turn(e: &Edit) -> u8 {
     }
 }
 
-/// Keep the sound of one camera and switch the other cameras' sound off.
+/// Shorter holes in the kept sound are left (seconds).
+const SMALL_HOLE: f64 = 0.2;
+
+/// Keep the sound of one camera and switch the other cameras' sound off, except where the kept one
+/// recorded nothing: there the longest of the others is heard.
 pub(super) fn only_hear(s: &mut Session, cameras: &[Camera], keep: &Camera) -> Result<()> {
     let q = s.active_sequence().ok_or(EngineError::NoSequence)?;
     let sounds = |c: &Camera| -> Vec<ClipId> {
@@ -74,25 +78,60 @@ pub(super) fn only_hear(s: &mut Session, cameras: &[Camera], keep: &Camera) -> R
     if on.is_empty() {
         return Err(other(format!("{} has no sound in the film", keep.name)));
     }
-    let off: Vec<ClipId> = cameras.iter().filter(|c| *c != keep).flat_map(sounds).filter(|c| !on.contains(c)).collect();
-    s.edit_sequence("Choose Sound", |q, _, _| {
-        for t in &mut q.audio_tracks {
-            let mut keeps = false;
-            for i in &mut t.items {
-                if on.contains(&i.id) {
-                    i.enabled = true;
-                    keeps = true;
-                } else if off.contains(&i.id) {
-                    i.enabled = false;
+    let length = |ids: &[ClipId]| -> i64 { ids.iter().filter_map(|c| q.find_item(*c)).map(|(_, i)| i.duration.0).sum() };
+    let mut others: Vec<Vec<ClipId>> = cameras.iter().filter(|c| *c != keep).map(sounds).collect();
+    others.sort_by_key(|ids| std::cmp::Reverse(length(ids)));
+    s.edit_sequence("Choose Sound", |q, ctx, _| {
+        let mut covered: Vec<TimeRange> = Vec::new();
+        for (first, ids) in std::iter::once((true, on)).chain(others.into_iter().map(|o| (false, o))) {
+            let mut filled = Vec::new();
+            for t in &mut q.audio_tracks {
+                let mine: Vec<TrackItem> = t.items.iter().filter(|i| ids.contains(&i.id)).cloned().collect();
+                let mut pieces = ids.clone();
+                for i in &mine {
+                    // cut it where the sound heard so far begins and ends, if it has more to give
+                    let holes = without(i.range(), &covered);
+                    if holes.len() == 1 && holes.first() == Some(&i.range()) {
+                        continue;
+                    }
+                    // a piece stays linked to its picture
+                    let mut links: HashMap<u64, u64> = i.link.map(|l| (l, l)).into_iter().collect();
+                    for at in holes.iter().filter(|h| h.duration.seconds() >= SMALL_HOLE).flat_map(|h| [h.start, h.end()]) {
+                        pieces.extend(filmcraft_edit::split_track_at(t, at, ctx, &mut links));
+                    }
+                }
+                let mut heard = false;
+                for i in t.items.iter_mut().filter(|i| pieces.contains(&i.id)) {
+                    i.enabled = first || without(i.range(), &covered) == [i.range()];
+                    if i.enabled {
+                        filled.push(i.range());
+                        heard = true;
+                    }
+                }
+                if heard {
+                    t.enabled = true;
+                    t.muted = false;
                 }
             }
-            if keeps {
-                t.enabled = true;
-                t.muted = false;
-            }
+            covered.extend(filled);
         }
         Ok(())
     })
+}
+
+/// The parts of `r` that none of `covers` reaches.
+fn without(r: TimeRange, covers: &[TimeRange]) -> Vec<TimeRange> {
+    let mut left = vec![r];
+    for c in covers {
+        left = left
+            .into_iter()
+            .flat_map(|l| {
+                [TimeRange::from_bounds(l.start, c.start.min(l.end()).max(l.start)), TimeRange::from_bounds(c.end().max(l.start).min(l.end()), l.end())]
+            })
+            .filter(|p| p.duration > Tick::ZERO)
+            .collect();
+    }
+    left
 }
 
 struct Hands<'a> {
@@ -390,7 +429,11 @@ impl Hands<'_> {
         let lines = text.lines().count().max(1) as f64;
         let longest = text.lines().map(|l| l.chars().count()).max().unwrap_or(1).max(1) as f64;
         // a share of the frame, smaller when the longest line would not fit
-        let share = if place == Place::Middle { 0.1 } else { 0.06 };
+        let share = match place {
+            Place::Middle => 0.11,
+            Place::Top => 0.08,
+            Place::Lower => 0.065,
+        };
         let size = (h.min(w) * share).min(w * 0.86 / (longest * 0.55));
         let line = size * 1.2;
         let first = match place {

@@ -144,9 +144,11 @@ fn pieces(t: &Track, item: ItemId) -> impl Iterator<Item = &TrackItem> {
     t.items.iter().filter(move |i| i.item == item && i.enabled)
 }
 
-/// The audio clips that carry the sound of the picture clip `v`.
+/// The audio clips that carry the sound of the picture clip `v`: those linked to it, and every
+/// piece of the same recording that runs in step with it.
 fn sound_of(q: &Sequence, v: &TrackItem) -> Vec<ClipId> {
-    let same = |a: &TrackItem| (v.link.is_some() && a.link == v.link) || (a.item == v.item && a.start == v.start && a.source_in == v.source_in);
+    let in_step = |a: &TrackItem| a.item == v.item && a.start - a.source_in == v.start - v.source_in && a.range().overlaps(&v.range());
+    let same = |a: &TrackItem| (v.link.is_some() && a.link == v.link) || in_step(a);
     q.audio_tracks.iter().flat_map(|t| &t.items).filter(|a| same(a)).map(|a| a.id).collect()
 }
 
@@ -438,7 +440,7 @@ impl Study {
         self.s.active_sequence().is_some_and(|q| q.track(c.track).is_some_and(|t| pieces(t, c.item).any(|v| sound_of(q, v).iter().any(|a| heard(q, *a)))))
     }
 
-    /// Keep the sound of one camera and switch the other cameras' sound off.
+    /// Keep the sound of one camera ([`run::only_hear`]).
     fn only_hear(&mut self, keep: &Camera) -> Result<()> {
         run::only_hear(&mut self.s, &self.cameras, keep)
     }
@@ -498,8 +500,10 @@ impl Study {
             ..Material::default()
         };
         let mut targets = BTreeMap::new();
-        let mut add = |target: Target, name: &str, what: What, track: &str, r: TimeRange, heard: bool| {
+        let mut add = |target: Target, name: &str, what: What, track: &str, r: TimeRange, sound: &[ClipId]| {
             let file = matches!(what, What::File { .. });
+            let heard =
+                span(q.all_tracks().flat_map(|t| &t.items).filter(|i| sound.contains(&i.id) && heard(q, i.id))).map(|r| (r.start.seconds(), r.end().seconds()));
             let id = format!("{}{}", if file { "F" } else { "C" }, targets.len() + 1);
             m.clips.push(Clip { id: id.clone(), name: name.into(), what, track: track.into(), start: r.start.seconds(), end: r.end().seconds(), heard });
             targets.insert(id, target);
@@ -508,7 +512,7 @@ impl Study {
             if let Some(t) = q.track(c.track)
                 && let Some(r) = span(pieces(t, c.item))
             {
-                add(Target::Camera(n), &c.name, What::Camera, &t.name, r, self.hears(c));
+                add(Target::Camera(n), &c.name, What::Camera, &t.name, r, &pieces(t, c.item).flat_map(|v| sound_of(q, v)).collect::<Vec<_>>());
             }
         }
         let camera = |t: TrackId, i: ItemId| self.cameras.iter().any(|c| c.track == t && c.item == i);
@@ -517,7 +521,7 @@ impl Study {
             for i in t.items.iter().filter(|i| i.enabled) {
                 let sound = sound_of(q, i);
                 if t.enabled && !camera(t.id, i.item) && with_picture.len() < MOST_CLIPS {
-                    add(Target::Picture(i.id), &i.name, What::Picture, &t.name, i.range(), sound.iter().any(|a| heard(q, *a)));
+                    add(Target::Picture(i.id), &i.name, What::Picture, &t.name, i.range(), &sound);
                 }
                 with_picture.extend(sound);
             }
@@ -528,7 +532,7 @@ impl Study {
                 if !seen.contains(&i.item) {
                     seen.push(i.item);
                     let r = span(pieces(t, i.item)).unwrap_or(i.range());
-                    add(Target::Sound(t.id, i.item), &i.name, What::Sound, &t.name, r, heard(q, i.id));
+                    add(Target::Sound(t.id, i.item), &i.name, What::Sound, &t.name, r, &pieces(t, i.item).map(|i| i.id).collect::<Vec<_>>());
                 }
             }
         }
@@ -536,7 +540,7 @@ impl Study {
         for (id, item) in p.items.iter().filter(|(id, _)| !used.contains(id)).take(MOST_CLIPS) {
             if let Some(media) = item.as_media().filter(|m| !m.offline) {
                 let length = crate::commands::full_duration(&self.s, item);
-                add(Target::File(*id), &item.name, What::File { picture: media.info.has_video() }, "", TimeRange::new(Tick::ZERO, length), false);
+                add(Target::File(*id), &item.name, What::File { picture: media.info.has_video() }, "", TimeRange::new(Tick::ZERO, length), &[]);
             }
         }
         m.lines = phrases(&crate::transcript::sequence_words(&self.s));

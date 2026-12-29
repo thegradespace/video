@@ -38,8 +38,8 @@ pub struct Clip {
     pub track: String,
     pub start: f64,
     pub end: f64,
-    /// Whether its sound is heard now.
-    pub heard: bool,
+    /// From when to when its sound is heard now, if it is.
+    pub heard: Option<(f64, f64)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
