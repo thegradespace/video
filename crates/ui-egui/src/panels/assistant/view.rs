@@ -254,6 +254,7 @@ fn stage(now: &mut Now, typed: &mut String, study: Option<&Study>, work: Option<
             }
             ui.add_space(4.0);
             note(ui, t, &tlf!("Your video and sound stay on {here}. Claude keeps what is sent for up to 30 days.", here = HERE));
+            note(ui, t, tl!("You are asked this once. After that, requests go to Claude straight away."));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let r = main_button(ui, t, tl!("Send"), true);
@@ -333,12 +334,16 @@ fn answer(a: &mut Answer, study: Option<&Study>, ui: &mut egui::Ui, cx: &mut Cx<
         ui.add_space(6.0);
         let m = study.material();
         let sent = tlf!(
-            "Sent: {words} spoken words and {stills} still pictures. Your video and sound stay on {here}.",
+            "Sent: {words} spoken words and {stills} still pictures, about ${cost}. Your video and sound stay on {here}.",
+            cost = format!("{:.2}", a.dollars.max(0.01)),
             words = m.words(),
             stills = m.stills.len(),
             here = HERE
         );
         note(ui, t, &sent);
+        if let Some(why) = m.no_words.as_ref() {
+            note(ui, t, &tlf!("The words are missing: {why}.", why = why));
+        }
     }
 }
 
@@ -695,13 +700,22 @@ fn composer(d: &mut AssistantUi, g: &mut GenerateUi, ui: &mut egui::Ui, cameras:
             ui.add_space(6.0);
         }
         let hint = tl!("Say what to change or make…");
-        // Return sends, Shift+Return starts a new line
+        // Return sends, Shift+Return starts a new line. The box has an id of its own, so that it keeps
+        // the cursor when the ideas above it go at the first letter
         let line = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter);
-        let edit = egui::TextEdit::multiline(&mut d.draft).hint_text(hint).desired_width(f32::INFINITY).desired_rows(2).char_limit(4000).return_key(line);
+        let edit = egui::TextEdit::multiline(&mut d.draft)
+            .id(egui::Id::unique("assistant-draft"))
+            .hint_text(hint)
+            .desired_width(f32::INFINITY)
+            .desired_rows(2)
+            .char_limit(4000)
+            .return_key(line);
         let r = ui.add(edit);
         let r = crate::widgets::accessible_name(r, hint);
         cx.seen(ui, "text", &r, hint);
-        if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.is_none()) {
+        if r.has_focus()
+            && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::Enter, pressed: true, modifiers, .. } if !modifiers.shift)))
+        {
             cx.action = Some(Action::Ask);
         }
     });
@@ -718,7 +732,7 @@ fn composer(d: &mut AssistantUi, g: &mut GenerateUi, ui: &mut egui::Ui, cameras:
             g.toggle_menu();
         }
     });
-    let text = if preview { tl!("Keep the preview or put it back first.") } else { tl!("You see what is sent, and what it costs, before it goes.") };
+    let text = if preview { tl!("Keep the preview or put it back first.") } else { tl!("Enter sends it. Shift+Enter starts a new line.") };
     note(ui, t, text);
 }
 
@@ -805,7 +819,10 @@ fn act(app: &mut FilmcraftApp, ctx: &egui::Context, action: Action) {
             super::ask(app, ctx, &text);
         }
         Action::Stop => super::stop(app),
-        Action::Send => super::send(app, ctx),
+        Action::Send => {
+            super::agree(app, true);
+            super::send(app, ctx);
+        }
         Action::Back => {
             app.ui.assistant.message = None;
             super::give_back(app);
@@ -849,6 +866,7 @@ fn act(app: &mut FilmcraftApp, ctx: &egui::Context, action: Action) {
         Action::RemoveKey => match keys::remove() {
             Ok(()) => {
                 app.ui.assistant.saved = Some(false);
+                super::agree(app, false);
                 app.ui.assistant.say(true, tl!("Claude key removed."));
             }
             Err(e) => app.ui.assistant.say(false, format!("The key could not be removed: {e}")),

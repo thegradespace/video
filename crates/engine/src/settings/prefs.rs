@@ -32,6 +32,8 @@ pub struct GeneralPrefs {
     pub show_mask_tracker_preview: bool,
     /// Most recently opened / saved projects (newest first; not shown in the dialog).
     pub recent_projects: Vec<String>,
+    /// The Assistant was told it may send to Claude, which it asks once (not shown in the dialog).
+    pub assistant_agreed: bool,
 }
 
 impl Default for GeneralPrefs {
@@ -54,6 +56,7 @@ impl Default for GeneralPrefs {
             show_project_bin_in_tab: true,
             show_mask_tracker_preview: true,
             recent_projects: Vec::new(),
+            assistant_agreed: false,
         }
     }
 }

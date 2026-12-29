@@ -117,6 +117,8 @@ struct Answer {
     shown: Shown,
     /// How many changes went in.
     count: usize,
+    /// About what asking cost.
+    dollars: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -131,7 +133,7 @@ enum Stage {
         stills: usize,
         dollars: f64,
     },
-    Answer(Answer),
+    Answer(Box<Answer>),
 }
 
 /// The request being worked on or answered.
@@ -351,7 +353,7 @@ fn give_back(app: &mut FilmcraftApp) {
 /// Go through the film, unless that was done since it last changed.
 fn look(app: &mut FilmcraftApp, ctx: &egui::Context) {
     if fits(app) {
-        confirm(app);
+        confirm(app, ctx);
         return;
     }
     stage(app, Stage::Look);
@@ -386,12 +388,27 @@ fn look(app: &mut FilmcraftApp, ctx: &egui::Context) {
     });
 }
 
-/// Show what would be sent and what it costs.
-fn confirm(app: &mut FilmcraftApp) {
+/// Remember whether requests may go to Claude without asking.
+fn agree(app: &mut FilmcraftApp, yes: bool) {
+    let mut prefs = app.session.prefs.clone();
+    if prefs.general.assistant_agreed == yes {
+        return;
+    }
+    prefs.general.assistant_agreed = yes;
+    if let Err(e) = app.session.set_prefs(prefs) {
+        log::warn!("the Assistant's answer could not be saved: {e}");
+    }
+}
+
+/// The first time, show what would be sent and what it costs. After that, send it.
+fn confirm(app: &mut FilmcraftApp, ctx: &egui::Context) {
     let Some(study) = app.ui.assistant.study.clone() else { return };
     let material = study.material();
     let dollars = material.dollars(&prompt(&app.ui.assistant, &study));
     stage(app, Stage::Confirm { words: material.words(), stills: material.stills.len(), dollars });
+    if app.session.prefs.general.assistant_agreed {
+        send(app, ctx);
+    }
 }
 
 fn prompt(d: &AssistantUi, study: &Study) -> filmcraft_assistant::Prompt {
@@ -559,7 +576,7 @@ fn poll(app: &mut FilmcraftApp, ctx: &egui::Context) {
             d.fits = None;
             d.faces.clear();
             if fits(app) {
-                confirm(app);
+                confirm(app, ctx);
             } else {
                 give_back(app);
                 app.ui.assistant.say(false, tl!("The film was changed meanwhile. Ask again to go through it as it is now."));
@@ -575,9 +592,13 @@ fn poll(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 .zip(failed)
                 .map(|(c, failed)| Row { ticked: failed.is_none(), marks: if failed.is_none() { study.marks(&c.edit) } else { Vec::new() }, failed })
                 .collect();
+            let dollars = match &app.ui.assistant.now {
+                Some(Now { stage: Stage::Confirm { dollars, .. }, .. }) => *dollars,
+                _ => 0.0,
+            };
             let picks = vec![String::new(); reply.questions.len()];
             let offers = vec![Offer { ticked: true, ..Offer::default() }; reply.make.len()];
-            stage(app, Stage::Answer(Answer { reply, rows, offers, picks, shown: Shown::Suggested, count: 0 }));
+            stage(app, Stage::Answer(Box::new(Answer { reply, rows, offers, picks, shown: Shown::Suggested, count: 0, dollars })));
         }
         Ok(Outcome::Made(done)) => land(app, &done, work.preview),
         Err(e) => {

@@ -218,11 +218,37 @@ fn suggestions_for_an_older_film_cannot_go_in() {
     assert!(Arc::ptr_eq(&edited, &d.project()), "Apply is off");
     // asking again goes through the film as it is now, and tells Claude what came before
     d.ask("Try again");
-    d.until("assistant.send");
-    d.click("assistant.send");
     d.until("assistant.apply");
     let sent = fake.sent.lock().unwrap().clone();
     assert!(sent[1].0.contains("Tidy it up") && sent[1].0.contains("Nothing was applied"), "{}", sent[1].0);
+}
+
+/// Return sends and Shift+Return does not; the question comes with the first request only, and
+/// again once the key was removed.
+#[test]
+fn return_sends_and_claude_is_asked_about_once() {
+    let (mut d, fake) = Driver::with(demo_session(), vec![two_changes(), two_changes()]);
+    let press = |d: &mut Driver, modifiers: egui::Modifiers| {
+        d.harness.key_press_modifiers(modifiers, egui::Key::Enter);
+        d.frames(2);
+    };
+    d.click("assistant.text");
+    d.harness.input_mut().events.push(egui::Event::Text("Tidy it".into()));
+    d.frames(2);
+    press(&mut d, egui::Modifiers::SHIFT);
+    d.harness.input_mut().events.push(egui::Event::Text("up".into()));
+    d.frames(2);
+    assert_eq!(d.app().ui.assistant.draft, "Tidy it\nup");
+    press(&mut d, egui::Modifiers::NONE);
+    d.until("assistant.send");
+    assert!(fake.sent.lock().unwrap().is_empty(), "the first time it asks");
+    d.click("assistant.send");
+    d.until("assistant.apply");
+    d.ask("Again");
+    d.frames(3);
+    assert!(!d.has("assistant.send"), "the second time it does not");
+    d.until("assistant.apply");
+    assert_eq!(fake.sent.lock().unwrap().len(), 2);
 }
 
 #[test]
@@ -239,8 +265,6 @@ fn questions_are_answered_and_errors_keep_the_request() {
     d.click("assistant.option.0.1");
     d.frames(3);
     d.click("assistant.answer");
-    d.until("assistant.send");
-    d.click("assistant.send");
     d.until("assistant.apply");
     let sent = fake.sent.lock().unwrap().clone();
     assert!(sent[2].0.contains("How long should it be? One minute"), "{}", sent[2].0);
@@ -472,8 +496,6 @@ fn pictures() {
     d.frames(2);
     d.picture("questions");
     d.click("assistant.answer");
-    d.until("assistant.send");
-    d.click("assistant.send");
     d.until("assistant.time.0");
     d.picture("suggestions");
     d.click("assistant.preview");
