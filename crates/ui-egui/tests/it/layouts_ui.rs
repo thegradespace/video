@@ -54,7 +54,8 @@ fn every_layout_shows_the_timeline_the_viewer_and_the_side_menu() {
 fn each_side_menu_item_opens_its_own_page_and_edit_comes_back() {
     let mut d = open("Focus");
     for (item, workspace, panels) in [
-        ("Media", "Media", &[PanelKind::MediaBrowser, PanelKind::Project, PanelKind::Source][..]),
+        ("Assistant", "Assistant", &[PanelKind::Assistant, PanelKind::Program, PanelKind::Timeline][..]),
+        ("Media", "Media", &[PanelKind::MediaBrowser, PanelKind::Project, PanelKind::Source]),
         ("Titles", "Titles", &[PanelKind::EssentialGraphics, PanelKind::Program]),
         ("Captions", "Captions and Graphics", &[PanelKind::Text, PanelKind::Program]),
         ("Audio", "Audio", &[PanelKind::SoundDesk, PanelKind::Program]),

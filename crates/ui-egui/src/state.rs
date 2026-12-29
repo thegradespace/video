@@ -526,6 +526,10 @@ pub struct UiState {
     #[cfg(not(target_arch = "wasm32"))]
     #[serde(default)]
     pub generate: crate::panels::generate::GenerateUi,
+    /// Assistant panel: the conversation about the open film. Never saved.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(skip)]
+    pub assistant: crate::panels::assistant::AssistantUi,
     /// Export mode: settings, preset, destination, range, the Preset Manager and Quick Export.
     #[serde(default)]
     pub export: crate::panels::export_mode::ExportUi,
@@ -1057,6 +1061,8 @@ impl Default for UiState {
             tts: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             generate: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            assistant: Default::default(),
             export: Default::default(),
             text_tab: captions_tab(),
             script: Default::default(),

@@ -29,7 +29,7 @@ pub struct Done {
 /// Put the changed film in place of the open one, as one undo step. Refused when the film was
 /// edited after `study` was made.
 pub fn land(s: &mut Session, study: &Study, done: &Done, label: &str) -> Result<()> {
-    if s.state.active_sequence != study.base_sequence || !(Arc::ptr_eq(&s.project, &study.base) || s.project == study.base) {
+    if !study.fits(s) {
         return Err(other("The film has changed since these suggestions were made. Ask again to get suggestions for the film as it is now."));
     }
     s.edit(label, |p, st| {

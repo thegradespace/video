@@ -389,6 +389,9 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
 
     // ---- clips
     draw_clips(app, &ctx, &painter, seq, seq_id, &rows, &layout, content, vclip, aclip, rate, t);
+    // Gradespace Video: what the Assistant suggests
+    #[cfg(not(target_arch = "wasm32"))]
+    super::assistant::marks::paint(app, &painter, &layout, vclip.intersect(content), aclip.intersect(content));
 
     // An existing clip dragged past the outer row previews its new destination (#1187).
     if let Some(Drag::Move { clips, offset, new_track: Some((kind, band)), .. }) = app.tl.drag.clone() {

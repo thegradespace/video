@@ -1,6 +1,8 @@
 //! Panel bodies. `show` dispatches on [`PanelKind`]; drag-and-drop between panels (project items,
 //! effects) is carried in egui temp data so the timeline/monitors can accept drops.
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod assistant;
 pub mod audio_fx_editor;
 pub mod caption_export;
 pub mod clip_dialogs;
@@ -177,6 +179,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: PanelKind, rect: Rect)
         PanelKind::TextToSpeech => tts::show(app, ui, rect),
         #[cfg(not(target_arch = "wasm32"))]
         PanelKind::Generate => generate::show(app, ui, rect),
+        #[cfg(not(target_arch = "wasm32"))]
+        PanelKind::Assistant => assistant::show(app, ui, rect),
         PanelKind::ProjectNotes => notes::show(app, ui, rect),
         other => crate::dock::placeholder(ui, rect, &app.tokens, &tlf!("{panel} — coming in a later milestone", panel = crate::i18n::t(other.title()))),
     }

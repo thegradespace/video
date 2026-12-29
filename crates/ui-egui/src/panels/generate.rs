@@ -279,7 +279,7 @@ enum Action {
 }
 
 /// Where generated files are kept.
-fn folder() -> PathBuf {
+pub(super) fn folder() -> PathBuf {
     if let Some(root) = filmcraft_engine::autosave::data_dir_override() {
         return root.join("Generated");
     }
@@ -658,17 +658,17 @@ fn map_fields(d: &mut MapUi, ui: &mut egui::Ui, t: &Tokens, w: f32, seen: &mut d
     seen(ui, "map.length", &r, "Length");
 }
 
-fn heading(ui: &mut egui::Ui, t: &Tokens, text: &str) {
+pub(super) fn heading(ui: &mut egui::Ui, t: &Tokens, text: &str) {
     ui.add_space(10.0);
     ui.label(egui::RichText::new(text).color(t.text).size(12.5).strong());
     ui.add_space(2.0);
 }
 
-fn note(ui: &mut egui::Ui, t: &Tokens, text: &str) {
+pub(super) fn note(ui: &mut egui::Ui, t: &Tokens, text: &str) {
     ui.label(egui::RichText::new(text).color(t.text_dim).size(11.5));
 }
 
-fn main_button(ui: &mut egui::Ui, t: &Tokens, text: &str, enabled: bool) -> egui::Response {
+pub(super) fn main_button(ui: &mut egui::Ui, t: &Tokens, text: &str, enabled: bool) -> egui::Response {
     let label = egui::RichText::new(text).size(13.0).strong().color(if enabled { egui::Color32::WHITE } else { t.text_dim });
     let fill = if enabled { t.accent } else { t.field_bg };
     ui.add_enabled(enabled, egui::Button::new(label).fill(fill).min_size(egui::vec2(ui.available_width().min(220.0), 30.0)))

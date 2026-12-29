@@ -113,6 +113,7 @@ fn save_switch_reset_rename_delete_and_restart() {
         [
             "All Panels",
             "Assembly",
+            "Assistant",
             "Audio",
             "Captions and Graphics",
             "Classic",

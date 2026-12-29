@@ -20,9 +20,11 @@ use serde_json::json;
 use crate::sync::{self, SyncClip};
 use crate::{EngineError, Result, Session};
 
+mod ears;
 mod run;
 mod stills;
 
+pub use ears::{Ears, download_ears, ears};
 pub use run::{Done, land};
 
 /// The track the chosen camera shots go on.
@@ -217,6 +219,24 @@ impl Study {
         })
     }
 
+    /// A copy to work on in another thread: a session cannot be shared between threads.
+    pub fn fork(&self) -> Self {
+        Self {
+            s: copy_of(&self.s, self.s.project.clone()),
+            base: self.base.clone(),
+            base_sequence: self.base_sequence,
+            targets: self.targets.clone(),
+            cameras: self.cameras.clone(),
+            lined: self.lined.clone(),
+            material: self.material.clone(),
+        }
+    }
+
+    /// Whether the film is still the one this was made from, so changes can be brought in.
+    pub fn fits(&self, s: &Session) -> bool {
+        s.state.active_sequence == self.base_sequence && (Arc::ptr_eq(&s.project, &self.base) || s.project == self.base)
+    }
+
     pub fn material(&self) -> &Material {
         &self.material
     }
@@ -253,7 +273,7 @@ impl Study {
         }
         let no_words = match ears {
             Ok(ears) => self.listen(ears, options, watch)?,
-            Err(why) => Some(why),
+            Err(why) => self.needs_ears().then_some(why),
         };
         self.describe(no_words)?;
         self.material.stills = self.pictures(watch)?;

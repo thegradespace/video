@@ -1,0 +1,514 @@
+//! Assistant panel (Gradespace Video): a chat about the open film. The user says what to change;
+//! the app goes through the clips on this computer, and Claude, with the user's own key, answers
+//! with a list of changes to tick.
+//!
+//! What was said and small still pictures are sent, and only after the user saw how much and
+//! what it costs. The film and its sound are not sent. The changes are tried on a copy first; the film itself
+//! changes on Apply or Preview, in one undo step. Until then they show dashed on the Timeline
+//! ([`marks`]).
+//!
+//! Automation ids: `assistant.text`, `assistant.ask`, `assistant.suggest.<n>`, `assistant.stop`,
+//! `assistant.send`, `assistant.back`, `assistant.download`, `assistant.deaf`, `assistant.row.<n>`,
+//! `assistant.time.<n>`, `assistant.apply`, `assistant.preview`, `assistant.keep`,
+//! `assistant.putBack`, `assistant.option.<question>.<n>`, `assistant.own.<question>`,
+//! `assistant.answer`, `assistant.new`, `assistant.keys`, `assistant.key`, `assistant.key.save`,
+//! `assistant.key.remove`, `assistant.key.get`.
+
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use filmcraft_assistant::{Edit, Reply, Secret, Transport, Turn, keys, live::Live};
+use filmcraft_engine::UndoMark;
+use filmcraft_engine::assistant::{self as engine, Done, Ears, Mark, Step, Study, Transcripts};
+use filmcraft_project::{ItemId, Project};
+use filmcraft_time::Tick;
+
+use crate::FilmcraftApp;
+
+pub mod marks;
+mod view;
+
+pub use view::show;
+
+const KEYS_PAGE: &str = "https://platform.claude.com/settings/keys";
+
+/// What the background thread is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Doing {
+    Look(Step),
+    Download,
+    Send,
+    /// Trying the changes on a copy.
+    Try,
+    Make,
+}
+
+enum Outcome {
+    Looked(Box<Study>),
+    /// The speech model is not on this computer yet; its size in bytes.
+    NoEars(u64),
+    Downloaded,
+    Answered(Reply, Vec<Option<String>>),
+    Made(Done),
+}
+
+/// The one job under way.
+struct Running {
+    stop: AtomicBool,
+    at: Mutex<(Doing, f64)>,
+    done: Mutex<Option<Result<Outcome, String>>>,
+    /// Whether what is made is only a preview.
+    preview: bool,
+}
+
+impl Running {
+    fn at(&self) -> (Doing, f64) {
+        *self.at.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    /// Tell how far it is; answers whether to go on.
+    fn step(&self, doing: Doing, part: f64) -> bool {
+        *self.at.lock().unwrap_or_else(PoisonError::into_inner) = (doing, part);
+        !self.stop.load(Ordering::Relaxed)
+    }
+}
+
+/// One line of the answer: a change and whether the user wants it.
+#[derive(Clone, Debug)]
+struct Row {
+    ticked: bool,
+    /// Why it cannot be made.
+    failed: Option<String>,
+    marks: Vec<Mark>,
+}
+
+#[derive(Clone, Debug)]
+enum Shown {
+    Suggested,
+    /// In the film to be watched, and easy to take out again.
+    Preview {
+        before: UndoMark,
+        landed: Arc<Project>,
+    },
+    Applied,
+}
+
+#[derive(Clone, Debug)]
+struct Answer {
+    reply: Reply,
+    rows: Vec<Row>,
+    /// The user's answers to the questions.
+    picks: Vec<String>,
+    shown: Shown,
+    /// How many changes went in.
+    count: usize,
+}
+
+#[derive(Clone, Debug)]
+enum Stage {
+    /// Waiting for a Claude key.
+    Key,
+    Look,
+    /// Asking to download the speech model, of this many bytes.
+    Model(u64),
+    Confirm {
+        words: usize,
+        stills: usize,
+        dollars: f64,
+    },
+    Answer(Answer),
+}
+
+/// The request being worked on or answered.
+#[derive(Clone, Debug)]
+struct Now {
+    asked: String,
+    stage: Stage,
+}
+
+/// An earlier request, folded up.
+#[derive(Clone, Debug)]
+struct Past {
+    asked: String,
+    said: String,
+    outcome: String,
+    /// What Claude is told about it in later requests.
+    turn: Turn,
+}
+
+/// The conversation. It lasts as long as the project is open and is never saved.
+#[derive(Clone, Default)]
+pub struct AssistantUi {
+    pub draft: String,
+    past: Vec<Past>,
+    now: Option<Now>,
+    work: Option<Arc<Running>>,
+    study: Option<Rc<Study>>,
+    /// Whether `study` still fits the film, for the project it was last checked with.
+    fits: Option<(Arc<Project>, Option<ItemId>, bool)>,
+    /// What was written down of files whose changes were not kept.
+    known: Transcripts,
+    /// The user chose to go on without the words.
+    deaf: bool,
+    /// The open project: another one starts a new conversation.
+    project: Option<Arc<()>>,
+    faces: Vec<(String, egui::TextureHandle)>,
+    typed_key: String,
+    keys_open: bool,
+    message: Option<(bool, String)>,
+    /// Bring the newest card into view.
+    scroll: bool,
+    /// Stands in for Claude in tests; no key is read then.
+    pub talk: Option<Arc<dyn Transport>>,
+}
+
+impl std::fmt::Debug for AssistantUi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AssistantUi").field("past", &self.past.len()).field("now", &self.now).field("message", &self.message).finish_non_exhaustive()
+    }
+}
+
+impl AssistantUi {
+    fn answer(&mut self) -> Option<&mut Answer> {
+        match &mut self.now {
+            Some(Now { stage: Stage::Answer(a), .. }) => Some(a),
+            _ => None,
+        }
+    }
+
+    /// Put the current request away, with what came of it.
+    fn fold(&mut self) {
+        let Some(Now { asked, stage: Stage::Answer(a) }) = self.now.take() else { return };
+        let taken: Vec<&str> = a.reply.changes.iter().zip(&a.rows).filter(|(_, r)| r.ticked).map(|(c, _)| c.title.as_str()).collect();
+        let all: Vec<&str> = a.reply.changes.iter().map(|c| c.title.as_str()).collect();
+        let mut answered = a.reply.say.clone();
+        for q in &a.reply.questions {
+            answered += &format!("\nAsked: {} ({})", q.question, q.options.join("; "));
+        }
+        if !all.is_empty() {
+            answered += &format!("\nSuggested: {}.", all.join("; "));
+            answered += &match a.shown {
+                Shown::Suggested => "\nNothing was applied.".to_owned(),
+                _ => format!("\nApplied: {}.", if taken.is_empty() { "the lined-up film only".into() } else { taken.join("; ") }),
+            };
+        }
+        let outcome = match a.shown {
+            Shown::Suggested if all.is_empty() => String::new(),
+            Shown::Suggested => tl!("Not applied").to_owned(),
+            _ => applied(a.count),
+        };
+        self.past.push(Past { turn: Turn { asked: asked.clone(), answered }, asked, said: a.reply.say, outcome });
+    }
+
+    fn say(&mut self, good: bool, text: impl Into<String>) {
+        self.message = Some((good, text.into()));
+    }
+
+    /// Forget the conversation; the words written down stay known when it is about the same project.
+    fn clear(&mut self, same_project: bool) {
+        if let Some(w) = self.work.take() {
+            w.stop.store(true, Ordering::Relaxed);
+        }
+        let known = if same_project { std::mem::take(&mut self.known) } else { Transcripts::new() };
+        *self = Self { known, project: self.project.take(), talk: self.talk.take(), keys_open: self.keys_open, ..Self::default() };
+    }
+}
+
+fn applied(n: usize) -> String {
+    if n == 1 { tl!("Applied 1 change").to_owned() } else { tlf!("Applied {n} changes", n = n) }
+}
+
+/// A clip's name without the ending of its file.
+fn plain(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((stem, end)) if !stem.is_empty() && (2..=4).contains(&end.len()) && end.chars().all(|c| c.is_ascii_alphanumeric()) => stem,
+        _ => name,
+    }
+}
+
+/// Start a new conversation when another project was opened.
+fn follow_project(app: &mut FilmcraftApp) {
+    let open = &app.session.project_instance;
+    if !app.ui.assistant.project.as_ref().is_some_and(|p| Arc::ptr_eq(p, open)) {
+        let open = open.clone();
+        let d = &mut app.ui.assistant;
+        if d.project.is_some() {
+            d.clear(false);
+        }
+        d.project = Some(open);
+    }
+}
+
+/// Whether the suggestions are still about the film as it is.
+fn fits(app: &mut FilmcraftApp) -> bool {
+    let Some(study) = app.ui.assistant.study.clone() else { return false };
+    let open = app.session.state.active_sequence;
+    if let Some((p, o, fits)) = &app.ui.assistant.fits
+        && Arc::ptr_eq(p, &app.session.project)
+        && *o == open
+    {
+        return *fits;
+    }
+    let fits = study.fits(&app.session);
+    app.ui.assistant.fits = Some((app.session.project.clone(), open, fits));
+    fits
+}
+
+/// Run `work` on a background thread.
+fn begin(app: &mut FilmcraftApp, ctx: &egui::Context, doing: Doing, preview: bool, work: impl FnOnce(&Running) -> Result<Outcome, String> + Send + 'static) {
+    let running = Arc::new(Running { stop: AtomicBool::new(false), at: Mutex::new((doing, 0.0)), done: Mutex::new(None), preview });
+    let (theirs, ctx) = (running.clone(), ctx.clone());
+    let spawned = std::thread::Builder::new().name("gradespace-assistant".into()).spawn(move || {
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&theirs)))
+            .unwrap_or_else(|_| Err("Something went wrong. Your film was not changed.".into()));
+        *theirs.done.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
+        ctx.request_repaint();
+    });
+    let d = &mut app.ui.assistant;
+    match spawned {
+        Ok(_) => {
+            d.message = None;
+            d.work = Some(running);
+        }
+        Err(e) => d.say(false, format!("It could not be started: {e}")),
+    }
+}
+
+/// Take up a request.
+fn ask(app: &mut FilmcraftApp, ctx: &egui::Context, text: &str) {
+    let text = text.trim().to_owned();
+    if app.ui.assistant.work.is_some() {
+        return;
+    }
+    if text.is_empty() {
+        app.ui.assistant.say(false, tl!("Say what to change first."));
+        return;
+    }
+    let d = &mut app.ui.assistant;
+    d.fold();
+    d.message = None;
+    d.scroll = true;
+    d.draft.clear();
+    d.now = Some(Now { asked: text, stage: Stage::Look });
+    match key(app) {
+        Ok(Some(_)) => look(app, ctx),
+        Ok(None) => stage(app, Stage::Key),
+        Err(e) => {
+            stage(app, Stage::Key);
+            app.ui.assistant.say(false, format!("The keychain could not be read: {e}"));
+        }
+    }
+}
+
+/// The key, read only when the user asked for something.
+fn key(app: &FilmcraftApp) -> Result<Option<Secret>, String> {
+    if app.ui.assistant.talk.is_some() { Ok(Some(Secret::new("test"))) } else { keys::read() }
+}
+
+fn stage(app: &mut FilmcraftApp, stage: Stage) {
+    if let Some(now) = &mut app.ui.assistant.now {
+        now.stage = stage;
+        app.ui.assistant.scroll = true;
+    }
+}
+
+/// Give the request back to the text box.
+fn give_back(app: &mut FilmcraftApp) {
+    if let Some(now) = app.ui.assistant.now.take()
+        && app.ui.assistant.draft.is_empty()
+    {
+        app.ui.assistant.draft = now.asked;
+    }
+}
+
+/// Go through the film, unless that was done since it last changed.
+fn look(app: &mut FilmcraftApp, ctx: &egui::Context) {
+    if fits(app) {
+        confirm(app);
+        return;
+    }
+    stage(app, Stage::Look);
+    let mut study = match Study::new(&app.session, &app.ui.assistant.known) {
+        Ok(study) => study,
+        Err(e) => {
+            give_back(app);
+            app.ui.assistant.say(false, e.to_string());
+            return;
+        }
+    };
+    let installed = app.session.transcriber.clone();
+    let deaf = app.ui.assistant.deaf;
+    begin(app, ctx, Doing::Look(Step::Match), false, move |r| {
+        let ears = if deaf {
+            Err("the person chose not to have the speech written down".to_owned())
+        } else if !study.needs_ears() {
+            // only used for what is not written down yet
+            Err(String::new())
+        } else if let Some(ears) = installed {
+            Ok(ears)
+        } else {
+            match engine::ears() {
+                Ears::Ready(ears) => Ok(ears),
+                Ears::Download(model) => return Ok(Outcome::NoEars(model.size())),
+                Ears::None(why) => Err(why),
+            }
+        };
+        let ears = ears.as_ref().map(|e| e.as_ref()).map_err(Clone::clone);
+        study.look(ears, &Default::default(), &mut |step, part| r.step(Doing::Look(step), part)).map_err(|e| e.to_string())?;
+        Ok(Outcome::Looked(Box::new(study)))
+    });
+}
+
+/// Show what would be sent and what it costs.
+fn confirm(app: &mut FilmcraftApp) {
+    let Some(study) = app.ui.assistant.study.clone() else { return };
+    let material = study.material();
+    let dollars = material.dollars(&prompt(&app.ui.assistant, &study));
+    stage(app, Stage::Confirm { words: material.words(), stills: material.stills.len(), dollars });
+}
+
+fn prompt(d: &AssistantUi, study: &Study) -> filmcraft_assistant::Prompt {
+    let turns: Vec<Turn> = d.past.iter().map(|p| p.turn.clone()).collect();
+    filmcraft_assistant::prompt(study.material(), &turns, d.now.as_ref().map_or("", |n| &n.asked))
+}
+
+/// Send the request, then try the answer's changes on a copy.
+fn send(app: &mut FilmcraftApp, ctx: &egui::Context) {
+    if !fits(app) {
+        // edited while the question was open: what was read is no longer the film
+        look(app, ctx);
+        return;
+    }
+    let Some(study) = app.ui.assistant.study.clone() else { return };
+    let key = match key(app) {
+        Ok(Some(key)) => key,
+        Ok(None) => return stage(app, Stage::Key),
+        Err(e) => return app.ui.assistant.say(false, format!("The keychain could not be read: {e}")),
+    };
+    let prompt = prompt(&app.ui.assistant, &study);
+    let talk = app.ui.assistant.talk.clone().unwrap_or_else(|| Arc::new(Live));
+    let study = study.fork();
+    begin(app, ctx, Doing::Send, false, move |r| {
+        let reply = filmcraft_assistant::ask(talk.as_ref(), Some(&key), study.material(), &prompt).map_err(|e| e.message().to_owned())?;
+        r.step(Doing::Try, 0.0);
+        let folder = tempfile::tempdir().map_err(|e| format!("The changes could not be tried: {e}"))?;
+        let edits: Vec<&Edit> = reply.changes.iter().map(|c| &c.edit).collect();
+        let failed = study.run(&edits, folder.path()).map_err(|e| format!("The changes could not be tried: {e}"))?.failed;
+        Ok(Outcome::Answered(reply, failed))
+    });
+}
+
+/// Make the ticked changes and bring them into the film.
+fn make(app: &mut FilmcraftApp, ctx: &egui::Context, preview: bool) {
+    let Some(study) = app.ui.assistant.study.clone() else { return };
+    let Some(a) = app.ui.assistant.answer() else { return };
+    let edits: Vec<Edit> = a.reply.changes.iter().zip(&a.rows).filter(|(_, r)| r.ticked).map(|(c, _)| c.edit.clone()).collect();
+    let study = study.fork();
+    begin(app, ctx, Doing::Make, preview, move |_| {
+        let edits: Vec<&Edit> = edits.iter().collect();
+        study.run(&edits, &super::generate::folder()).map(Outcome::Made).map_err(|e| e.to_string())
+    });
+}
+
+fn land(app: &mut FilmcraftApp, done: &Done, preview: bool) {
+    let Some(study) = app.ui.assistant.study.clone() else { return };
+    let before = app.session.undo_mark();
+    if let Err(e) = engine::land(&mut app.session, &study, done, "Assistant") {
+        app.ui.assistant.say(false, e.to_string());
+        return;
+    }
+    app.session.set_playhead(Tick::ZERO);
+    let landed = app.session.project.clone();
+    let Some(a) = app.ui.assistant.answer() else { return };
+    // in the order they were given to the thread; one may fail here that worked beside others
+    let mut results = done.failed.iter();
+    let mut lost = Vec::new();
+    for (c, row) in a.reply.changes.iter().zip(&mut a.rows).filter(|(_, r)| r.ticked) {
+        if let Some(Some(why)) = results.next() {
+            row.failed = Some(why.clone());
+            row.ticked = false;
+            lost.push(c.title.clone());
+        }
+    }
+    let lined = usize::from(study.lined_up().is_some());
+    a.count = a.rows.iter().filter(|r| r.ticked).count() + lined;
+    a.shown = if preview { Shown::Preview { before, landed } } else { Shown::Applied };
+    app.ui.assistant.scroll = true;
+    if !lost.is_empty() {
+        app.ui.assistant.say(false, tlf!("Left out, because it could not be made: {changes}.", changes = lost.join(", ")));
+    }
+}
+
+/// Take a preview out of the film again.
+fn put_back(app: &mut FilmcraftApp) {
+    let project = app.session.project.clone();
+    let Some(a) = app.ui.assistant.answer() else { return };
+    let Shown::Preview { before, landed } = a.shown.clone() else { return };
+    if !Arc::ptr_eq(&landed, &project) {
+        app.ui.assistant.say(false, tl!("You changed the film after the preview, so it was left as it is. Undo goes back step by step."));
+        return;
+    }
+    a.shown = Shown::Suggested;
+    app.session.revert_to(before);
+}
+
+/// Take in what the background thread finished.
+fn poll(app: &mut FilmcraftApp, ctx: &egui::Context) {
+    let Some(work) = app.ui.assistant.work.clone() else { return };
+    let Some(outcome) = work.done.lock().unwrap_or_else(PoisonError::into_inner).take() else { return };
+    app.ui.assistant.work = None;
+    match outcome {
+        Ok(Outcome::Looked(study)) => {
+            let d = &mut app.ui.assistant;
+            d.known = study.transcripts().clone();
+            d.study = Some(Rc::new(*study));
+            d.fits = None;
+            d.faces.clear();
+            if fits(app) {
+                confirm(app);
+            } else {
+                give_back(app);
+                app.ui.assistant.say(false, tl!("The film was changed meanwhile. Ask again to go through it as it is now."));
+            }
+        }
+        Ok(Outcome::NoEars(bytes)) => stage(app, Stage::Model(bytes)),
+        Ok(Outcome::Downloaded) => look(app, ctx),
+        Ok(Outcome::Answered(reply, failed)) => {
+            let Some(study) = app.ui.assistant.study.clone() else { return };
+            let rows = reply
+                .changes
+                .iter()
+                .zip(failed)
+                .map(|(c, failed)| Row { ticked: failed.is_none(), marks: if failed.is_none() { study.marks(&c.edit) } else { Vec::new() }, failed })
+                .collect();
+            let picks = vec![String::new(); reply.questions.len()];
+            stage(app, Stage::Answer(Answer { reply, rows, picks, shown: Shown::Suggested, count: 0 }));
+        }
+        Ok(Outcome::Made(done)) => land(app, &done, work.preview),
+        Err(e) => {
+            // the request goes back to the box when there is nothing on show it belongs to
+            if matches!(app.ui.assistant.now, Some(Now { stage: Stage::Look, .. })) {
+                give_back(app);
+            }
+            app.ui.assistant.say(false, e);
+        }
+    }
+}
+
+fn stop(app: &mut FilmcraftApp) {
+    let Some(work) = app.ui.assistant.work.take() else { return };
+    work.stop.store(true, Ordering::Relaxed);
+    match work.at().0 {
+        Doing::Look(_) => give_back(app),
+        Doing::Send | Doing::Try => {
+            app.ui.assistant.say(false, tl!("Stopped. Claude may still charge for what was sent."));
+        }
+        Doing::Download | Doing::Make => {}
+    }
+}
+
+/// The user's answers to the questions, as the next request.
+fn answers(a: &Answer) -> String {
+    let lines = a.reply.questions.iter().zip(&a.picks);
+    lines.map(|(q, p)| format!("{} {}", q.question, if p.trim().is_empty() { tl!("You decide.") } else { p.trim() })).collect::<Vec<_>>().join("\n")
+}

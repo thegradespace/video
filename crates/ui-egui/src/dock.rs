@@ -37,6 +37,7 @@ pub enum PanelKind {
     EssentialSound,
     TextToSpeech,
     Generate,
+    Assistant,
     Properties,
     Text,
     Script,
@@ -48,7 +49,7 @@ pub enum PanelKind {
 }
 
 impl PanelKind {
-    pub const ALL: [PanelKind; 31] = [
+    pub const ALL: [PanelKind; 32] = [
         PanelKind::Project,
         PanelKind::MediaBrowser,
         PanelKind::Libraries,
@@ -72,6 +73,7 @@ impl PanelKind {
         PanelKind::EssentialSound,
         PanelKind::TextToSpeech,
         PanelKind::Generate,
+        PanelKind::Assistant,
         PanelKind::Properties,
         PanelKind::Text,
         PanelKind::Script,
@@ -106,6 +108,7 @@ impl PanelKind {
             PanelKind::EssentialSound => "Essential Sound",
             PanelKind::TextToSpeech => "Text to Speech",
             PanelKind::Generate => "Generate",
+            PanelKind::Assistant => "Assistant",
             PanelKind::Properties => "Properties",
             PanelKind::Text => "Text",
             PanelKind::Script => "Script",
@@ -194,15 +197,16 @@ fn vsplit(size: SplitSize, a: Node<PanelKind>, b: Node<PanelKind>) -> Node<Panel
 pub const LAYOUTS: [&str; 3] = ["Studio", "Classic", "Focus"];
 
 /// The side menu's pages: each is a workspace of its own, laid out for one kind of work. The rest are for editing.
-pub const PAGES: [&str; 7] = ["Media", "Titles", "Captions and Graphics", "Audio", "Effects", "Color", "Generate"];
+pub const PAGES: [&str; 8] = ["Media", "Titles", "Captions and Graphics", "Audio", "Effects", "Color", "Generate", "Assistant"];
 
-pub const WORKSPACES: [&str; 17] = [
+pub const WORKSPACES: [&str; 18] = [
     "Studio",
     "Classic",
     "Focus",
     "Media",
     "Titles",
     "Generate",
+    "Assistant",
     "Editing",
     "Assembly",
     "Color",
@@ -742,6 +746,8 @@ const CLIP_WIDTH: f32 = 330.0;
 /// The width of a panel of text styling, grading or effect settings, in points: the Essential Graphics Style row
 /// (130 pt of label, six 26 pt buttons) fits beside its scroll bar.
 const STYLE_WIDTH: f32 = 370.0;
+/// The width of the chat with the Assistant, in points.
+const CHAT_WIDTH: f32 = 410.0;
 /// The width of the Audio Meters in the built-in workspaces, in points.
 const METERS_WIDTH: f32 = 130.0;
 
@@ -857,6 +863,10 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
             ),
             timeline(),
         ),
+        // The film and the Timeline as large as they go, and the chat the whole height beside them.
+        "Assistant" => {
+            hsplit(SplitSize::FixedSecond(CHAT_WIDTH), vsplit(Ratio(0.55), tabs(&[Program, Source], 0), timeline()), tabs(&[Assistant, Properties], 0))
+        }
         "Script" => vsplit(
             Ratio(0.76),
             hsplit(Ratio(0.67), tabs(&[Script], 0), vsplit(Ratio(0.58), tabs(&[Source, Program, Text], 0), tabs(&[Project, MediaBrowser], 0))),

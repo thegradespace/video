@@ -23,10 +23,11 @@ pub enum Section {
     Colour,
     Maps,
     Generate,
+    Assistant,
 }
 
 impl Section {
-    pub const ALL: [Section; 9] = [
+    pub const ALL: [Section; 10] = [
         Section::Media,
         Section::Edit,
         Section::Titles,
@@ -36,6 +37,7 @@ impl Section {
         Section::Colour,
         Section::Maps,
         Section::Generate,
+        Section::Assistant,
     ];
 
     fn label(self) -> &'static str {
@@ -49,6 +51,7 @@ impl Section {
             Section::Colour => tl!("Colour"),
             Section::Maps => tl!("Maps"),
             Section::Generate => tl!("Generate"),
+            Section::Assistant => tl!("Assistant"),
         }
     }
 
@@ -63,6 +66,7 @@ impl Section {
             Section::Colour => tl!("Colour grading and scopes"),
             Section::Maps => tl!("Make a map opening"),
             Section::Generate => tl!("Make shots, music, sounds and voices"),
+            Section::Assistant => tl!("Say what to change, and choose from its suggestions"),
         }
     }
 
@@ -77,6 +81,7 @@ impl Section {
             Section::Colour => Icon::Palette,
             Section::Maps => Icon::MapPin,
             Section::Generate => Icon::Robot,
+            Section::Assistant => Icon::Chat,
         }
     }
 
@@ -91,6 +96,7 @@ impl Section {
             Section::Effects => "Effects",
             Section::Colour => "Color",
             Section::Maps | Section::Generate => "Generate",
+            Section::Assistant => "Assistant",
         })
     }
 
