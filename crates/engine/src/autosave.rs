@@ -677,6 +677,15 @@ fn lock_is_stale(dir: &Path) -> bool {
     }
 }
 
+/// What the snapshot itself tells when the app stopped before `session.json` was written: when it
+/// was written and what the project is called. Where the project was saved stays unknown (`pid` 0).
+fn meta_from_snapshot(snap: &Path) -> JournalMeta {
+    let written = fs::metadata(snap).and_then(|m| m.modified()).ok();
+    let saved_unix = written.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+    let project = fs::read(snap).ok().and_then(|b| filmcraft_format::decode(&b).ok());
+    JournalMeta { saved_unix, project_name: project.map(|l| l.project.name).unwrap_or_default(), ..JournalMeta::default() }
+}
+
 /// Find snapshots of sessions that are no longer running. Stale session directories without a
 /// snapshot (nothing unsaved) are removed. `skip` is the caller's own session directory.
 pub fn scan_candidates(data_dir: &Path, skip: Option<&Path>) -> Vec<RecoveryCandidate> {
@@ -694,8 +703,9 @@ pub fn scan_candidates(data_dir: &Path, skip: Option<&Path>) -> Vec<RecoveryCand
             continue;
         }
         // Keep the snapshot even when session.json is missing or unreadable: the project
-        // is still recoverable. Meta fields fall back to defaults.
-        let meta = fs::read(dir.join(META)).ok().and_then(|b| serde_json::from_slice::<JournalMeta>(&b).ok()).unwrap_or_default();
+        // is still recoverable.
+        let meta = fs::read(dir.join(META)).ok().and_then(|b| serde_json::from_slice::<JournalMeta>(&b).ok());
+        let meta = meta.unwrap_or_else(|| meta_from_snapshot(&snap));
         out.push(RecoveryCandidate { id: e.file_name().to_string_lossy().into_owned(), dir, meta });
     }
     out.sort_by(|a, b| b.meta.saved_unix.cmp(&a.meta.saved_unix).then(b.id.cmp(&a.id)));

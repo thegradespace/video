@@ -262,6 +262,171 @@ fn stopping_gives_the_request_back() {
     assert!(fake.sent.lock().unwrap().is_empty());
 }
 
+/// Stands in for the services: music comes in two takes, a shot is refused.
+struct Shop {
+    asked: Mutex<Vec<String>>,
+}
+
+/// `seconds` of a quiet tone.
+fn wave(seconds: u32) -> Vec<u8> {
+    let rate = 8000u32;
+    let data: Vec<u8> = (0..rate * seconds).flat_map(|i| (((f64::from(i) * 0.2).sin() * 4000.0) as i16).to_le_bytes()).collect();
+    let mut w = b"RIFF".to_vec();
+    w.extend((36 + data.len() as u32).to_le_bytes());
+    w.extend(b"WAVEfmt ");
+    w.extend(16u32.to_le_bytes());
+    w.extend([1u16, 1].map(u16::to_le_bytes).concat());
+    w.extend([rate, rate * 2].map(u32::to_le_bytes).concat());
+    w.extend([2u16, 16].map(u16::to_le_bytes).concat());
+    w.extend(b"data");
+    w.extend((data.len() as u32).to_le_bytes());
+    w.extend(data);
+    w
+}
+
+impl filmcraft_generate::Transport for Shop {
+    fn post(&self, url: &str, _: &[(&str, &str)], body: &[u8], _: u64) -> Result<(u16, Vec<u8>), String> {
+        self.asked.lock().unwrap().push(format!("{url} {}", String::from_utf8_lossy(body)));
+        if url.contains("fal.") {
+            return Ok((422, br#"{"detail": "No"}"#.to_vec()));
+        }
+        Ok((200, br#"{"code": 200, "data": {"taskId": "t1"}}"#.to_vec()))
+    }
+    fn get(&self, url: &str, _: Option<(&str, &str)>, _: u64) -> Result<(u16, Vec<u8>), String> {
+        Ok((
+            200,
+            match url {
+                "https://files.example/1" => wave(200),
+                "https://files.example/2" => wave(190),
+                _ => {
+                    let takes = json!([{"audio_url": "https://files.example/1"}, {"audio_url": "https://files.example/2"}]);
+                    json!({"code": 200, "data": {"state": "success", "response": {"data": takes}}}).to_string().into_bytes()
+                }
+            },
+        ))
+    }
+    fn pause(&self) -> Duration {
+        Duration::from_millis(1)
+    }
+}
+
+/// Cuts two seconds near the start and offers a shot and music after them.
+fn cut_and_make() -> Result<String, Error> {
+    Ok(json!({"say": "I would cut the pause.", "questions": [], "changes": [
+        {"kind": "remove", "title": "Cut a pause", "why": "Nobody speaks", "ranges": [{"from": 1.0, "to": 3.0}]},
+    ], "make": [
+        {"kind": "shot", "title": "Drone shot of a coast", "why": "", "words": "A coast from above", "from": 6.0, "seconds": 5.0},
+        {"kind": "music", "title": "Soft piano", "why": "", "words": "Soft piano, warm", "from": 5.0, "amount": -16.0},
+    ]})
+    .to_string())
+}
+
+impl Driver {
+    fn with_shop(answers: Vec<Result<String, Error>>) -> (Self, Arc<Shop>, tempfile::TempDir) {
+        let (mut d, _) = Self::with(demo_session(), answers);
+        let shop = Arc::new(Shop { asked: Mutex::default() });
+        let dir = tempfile::tempdir().unwrap();
+        d.app().ui.generate.talk = Some(filmcraft_ui_egui::panels::generate::Net { to: shop.clone(), folder: dir.path().to_owned() });
+        d.ask("Cut the pause, open on a drone shot and add soft piano");
+        d.until("assistant.send");
+        d.click("assistant.send");
+        d.until("assistant.makeAll");
+        (d, shop, dir)
+    }
+    /// Scroll the chat until `id` is in view, then click it.
+    fn press(&mut self, id: &str) {
+        for dy in [0.0].into_iter().chain([2000.0]).chain([-60.0; 60]) {
+            let panel = self.ok("ui.elements", json!({"prefix": "assistant.text"}))[0]["rect"].clone();
+            let (x, y) = (panel[0].as_f64().unwrap() + 40.0, panel[1].as_f64().unwrap() - 160.0);
+            if dy != 0.0 {
+                self.ok("ui.scroll", json!({"x": x, "y": y, "dy": dy}));
+                self.frames(12);
+            }
+            let found = self.ok("ui.elements", json!({"prefix": id}));
+            if found.as_array().into_iter().flatten().any(|e| e["id"] == id && e["rect"][3].as_f64().is_some_and(|h| h > 12.0)) {
+                self.click(id);
+                self.frames(3);
+                return;
+            }
+        }
+        panic!("{id} never came into view");
+    }
+    /// Run frames until `done` says so.
+    fn wait(&mut self, what: &str, done: impl Fn(&mut Self) -> bool) {
+        let started = Instant::now();
+        while !done(self) {
+            assert!(started.elapsed() < Duration::from_secs(20), "{what}: {:?}", self.app().ui.generate.makings);
+            std::thread::sleep(Duration::from_millis(15));
+            self.frames(2);
+        }
+    }
+    /// The number of the card called `title`.
+    fn card(&mut self, title: &str) -> u64 {
+        self.app().ui.generate.makings.iter().find(|m| m.title == title).expect(title).id
+    }
+}
+
+#[test]
+fn what_is_made_waits_for_the_changes_and_moves_with_the_cut() {
+    let (mut d, shop, _dir) = Driver::with_shop(vec![cut_and_make()]);
+    let before = d.project();
+    assert!(shop.asked.lock().unwrap().is_empty(), "offered, not sent");
+    // without the shot
+    d.press("assistant.wish.0");
+    d.frames(3);
+    d.press("assistant.makeAll");
+    d.wait("the music is ready", |d| d.app().ui.generate.makings.first().is_some_and(|m| !m.going()));
+    d.frames(6);
+    let sent = shop.asked.lock().unwrap().clone();
+    assert!(sent.len() == 1 && sent[0].contains("Soft piano, warm"), "{sent:?}");
+    assert!(Arc::ptr_eq(&before, &d.project()), "it waits, so the changes can still go in");
+    assert!(d.has("assistant.wish.0") && !d.has("assistant.wish.1"), "the shot is still on offer");
+
+    d.press("assistant.apply");
+    d.wait("the music is in the film", |d| d.app().ui.generate.makings[0].over());
+    d.frames(3);
+    let clips = d.app().ui.generate.makings[0].clips().to_vec();
+    let q = d.app().session.active_sequence().unwrap().clone();
+    let music = q.all_tracks().flat_map(|t| &t.items).find(|i| i.id == clips[0]).unwrap().clone();
+    assert!((music.start.seconds() - 3.0).abs() < 0.05, "asked for at 5 s, two of which were cut: {}", music.start.seconds());
+    let rest = q.all_tracks().flat_map(|t| &t.items).filter(|i| i.id != clips[0]).map(|i| i.end()).max().unwrap();
+    assert!(music.end() <= rest, "it ends with the film");
+    assert!((music.gain_db + 16.0).abs() < 0.01, "{}", music.gain_db);
+
+    // the other take, in the same place
+    let id = d.card("Soft piano");
+    d.press(&format!("generate.take.{id}.1"));
+    d.frames(3);
+    let other = d.app().session.active_sequence().unwrap().find_item(clips[0]).unwrap().1.clone();
+    assert!(other.item != music.item && other.start == music.start && other.gain_db == music.gain_db);
+    d.press(&format!("generate.remove.{id}"));
+    d.frames(3);
+    assert!(d.app().session.active_sequence().unwrap().find_item(clips[0]).is_none());
+    assert!(d.app().ui.generate.makings.is_empty());
+}
+
+#[test]
+fn a_refused_shot_says_so_and_can_be_asked_again() {
+    let (mut d, _shop, _dir) = Driver::with_shop(vec![cut_and_make()]);
+    d.press("assistant.wish.1");
+    d.frames(2);
+    d.press("assistant.change.0");
+    d.frames(3);
+    assert!(d.has("assistant.words.0"));
+    d.press("assistant.makeAll");
+    d.wait("the shot failed", |d| d.app().ui.generate.makings.first().is_some_and(|m| m.over()));
+    d.frames(4);
+    let id = d.card("Drone shot of a coast");
+    d.press(&format!("generate.again.{id}"));
+    d.frames(5);
+    assert!(d.app().ui.generate.form);
+    assert_eq!(d.app().ui.generate.video, "A coast from above", "the words are back in the form");
+    // a new conversation puts finished cards away
+    d.press("assistant.new");
+    d.frames(3);
+    assert!(d.app().ui.generate.makings.is_empty() && !d.app().ui.generate.form);
+}
+
 /// Pictures of every state, for looking at.
 #[test]
 fn pictures() {
@@ -316,4 +481,19 @@ fn pictures() {
     d.picture("preview");
     d.click("assistant.keep");
     d.picture("applied");
+    let (mut d, _shop, _dir) = Driver::with_shop(vec![cut_and_make()]);
+    d.press("assistant.change.0");
+    d.frames(3);
+    d.picture("offers");
+    d.press("assistant.change.0");
+    d.frames(2);
+    d.press("assistant.makeAll");
+    d.wait("both came back", |d| d.app().ui.generate.makings.iter().all(|m| !m.going()));
+    d.picture("held");
+    d.press("assistant.apply");
+    d.wait("the music is in the film", |d| d.app().ui.generate.makings.iter().all(|m| m.over()));
+    d.picture("made");
+    d.press("assistant.keys");
+    d.frames(3);
+    d.picture("keys");
 }

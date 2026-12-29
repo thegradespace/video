@@ -53,8 +53,8 @@ pub(crate) const CLIP_MENU: &[&[(&str, &str)]] = &[
         ("Reveal Nested Sequence", "sequence.revealNested"),
         ("Multi-Camera", "clip.multicam"),
     ],
-    // Gradespace Video: opens the Generate panel on the selected clip
-    &[("Generate", "generate.clip")],
+    // Gradespace Video: opens the Assistant's form for the selected clip
+    &[("Make with Assistant", "generate.clip")],
     &[("Label", "edit.label")],
     &[("Add Marker", "markers.add")],
     &[("Speed/Duration…", "clip.speedDuration"), ("Scene Edit Detection…", "clip.sceneEditDetection")],

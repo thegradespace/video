@@ -204,6 +204,64 @@ pub fn land(s: &mut Session, item: ItemId, clip: ClipId, fit: Fit) -> Result<(Cl
     )
 }
 
+/// How much of a new file is used: all of it, or no more than reaches the end of the film.
+fn used(s: &Session, item: ItemId, time: Tick, to_end: bool) -> Result<Tick> {
+    let full = crate::commands::full_duration(s, s.project.item(item).ok_or_else(|| other("the new file is not in the project"))?);
+    let left = s.active_sequence().ok_or(EngineError::NoSequence)?.duration() - time;
+    Ok(if to_end && left > Tick::ZERO { full.min(left) } else { full })
+}
+
+/// Put a new file on tracks of its own at `time`, `db` louder or quieter. `to_end` cuts it off
+/// where the film ends.
+pub fn add(s: &mut Session, item: ItemId, time: Tick, to_end: bool, db: f64) -> Result<Vec<ClipId>> {
+    let length = used(s, item, time, to_end)?;
+    s.edit_group("Add to Timeline", |s| {
+        let r = s.execute("timeline.place", json!({"item": item.0, "track": "new", "audioTrack": "new", "time": time.0, "duration": length.0}))?;
+        let clips: Vec<u64> = r["clips"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_u64).collect();
+        if clips.is_empty() {
+            return Err(other("the clip was not placed"));
+        }
+        if db.abs() > 0.05 {
+            s.execute("clip.audioGain", json!({"clips": clips, "mode": "set", "db": db}))?;
+        }
+        Ok(clips.into_iter().map(ClipId).collect())
+    })
+}
+
+/// Put another take in the place of `clips`, which keep their start, level and effects.
+pub fn swap(s: &mut Session, clips: &[ClipId], item: ItemId, to_end: bool) -> Result<()> {
+    let name = s.project.item(item).ok_or_else(|| other("the take is no longer in the project"))?.name.clone();
+    let q = s.active_sequence().ok_or(EngineError::NoSequence)?;
+    let tracks = || q.video_tracks.iter().chain(&q.audio_tracks);
+    let starts: Vec<(ClipId, Tick)> = tracks().flat_map(|t| &t.items).filter(|i| clips.contains(&i.id)).map(|i| (i.id, i.start)).collect();
+    if starts.is_empty() {
+        return Err(other("the clip is no longer in the film"));
+    }
+    if tracks().any(|t| t.locked && t.items.iter().any(|i| clips.contains(&i.id))) {
+        return Err(other("its track is locked"));
+    }
+    let mut lengths = Vec::new();
+    for (id, start) in &starts {
+        // the end of the film without the take that goes
+        let film = tracks().flat_map(|t| &t.items).filter(|i| !clips.contains(&i.id)).map(TrackItem::end).max().unwrap_or(Tick::ZERO);
+        let full = used(s, item, *start, false)?;
+        let most = if to_end && film > *start { film - *start } else { full };
+        // never over what follows on the same track
+        let next = tracks().find(|t| t.items.iter().any(|i| i.id == *id)).and_then(|t| t.items.iter().map(|i| i.start).filter(|x| x > start).min());
+        lengths.push((*id, full.min(most).min(next.map_or(full, |n| n - *start))));
+    }
+    s.edit_sequence("Change Take", |q, _, _| {
+        for (id, length) in lengths {
+            let Some((_, it)) = q.find_item_mut(id) else { continue };
+            it.item = item;
+            it.name.clone_from(&name);
+            it.source_in = Tick::ZERO;
+            it.duration = length;
+        }
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 #[path = "clip_generate_tests.rs"]
 mod tests;

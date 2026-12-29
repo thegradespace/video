@@ -231,6 +231,26 @@ fn quitting_with_unsaved_changes_keeps_them_for_next_launch() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// Stopped between the snapshot and the file that describes it.
+#[test]
+fn a_snapshot_alone_still_says_what_it_is_and_when_it_was_written() {
+    let d = temp_dir("snapshotonly");
+    let mut a = demo();
+    let name = a.project.name.clone();
+    start(&mut a, &d);
+    a.execute("sequence.addEdit", json!({"seconds": 1.0})).unwrap();
+    a.persistence.take().unwrap().simulate_crash();
+    let dir = std::fs::read_dir(autosave::recovery_root(&d)).unwrap().next().unwrap().unwrap().path();
+    std::fs::remove_file(dir.join("session.json")).unwrap();
+    let found = autosave::scan_candidates(&d, None);
+    assert_eq!(found.len(), 1);
+    assert!(!name.is_empty());
+    assert_eq!(found[0].meta.project_name, name);
+    let written = std::fs::metadata(dir.join("snapshot.fcproj")).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap();
+    assert_eq!(found[0].meta.saved_unix, written.as_secs() as i64);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// A disabled or unwritable replacement journal must never consume the original recovery copy.
 fn recovery_preserves_original(tag: &str, block: Option<&str>, journal_enabled: bool) {
     let d = temp_dir(tag);

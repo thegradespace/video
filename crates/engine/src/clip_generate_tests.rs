@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{ClipFilm, Fit, Limits, land, last_frame, selected};
+use super::{ClipFilm, Fit, Limits, add, land, last_frame, selected, swap};
 use crate::Session;
 use filmcraft_project::{ClipId, ItemId, TrackItem};
 use filmcraft_time::Tick;
@@ -91,4 +91,29 @@ fn a_clip_is_sent_alone_small_and_silent() {
     assert_eq!(s.project.source_streams(id), (true, false));
     let stop = dir.path().join("stopped.mp4");
     assert!(ClipFilm::new(&s, first).unwrap().write(&stop, Limits { longest: 640, kbps: 1000 }, &|_| false).is_err());
+}
+
+#[test]
+fn a_new_file_gets_its_own_track_and_ends_with_the_film() {
+    let (mut s, _) = demo();
+    let before = s.active_sequence().unwrap().clone();
+    let (one, two) = (result(&mut s), result(&mut s));
+    let whole = add(&mut s, one, Tick::ZERO, false, 0.0).unwrap();
+    let full = item(&s, whole[0]).duration;
+    for old in before.all_tracks().flat_map(|t| &t.items) {
+        assert_eq!(&item(&s, old.id), old, "nothing else moves");
+    }
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(s.active_sequence().unwrap(), &before, "one undo step");
+
+    let late = before.duration() - Tick(full.0 / 2);
+    let cut = add(&mut s, one, late, true, 0.0).unwrap();
+    assert_eq!(s.active_sequence().unwrap().duration(), before.duration(), "cut off where the film ends");
+    // another take keeps the place and still ends with the film
+    swap(&mut s, &cut, two, true).unwrap();
+    let it = item(&s, cut[0]);
+    assert_eq!((it.item, it.start), (two, late));
+    assert_eq!(s.active_sequence().unwrap().duration(), before.duration());
+    s.execute("edit.clear", json!({"clips": [cut[0].0]})).unwrap();
+    assert!(swap(&mut s, &cut, one, true).is_err(), "the clip is gone");
 }

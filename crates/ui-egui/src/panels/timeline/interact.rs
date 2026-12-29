@@ -1460,7 +1460,7 @@ pub(super) fn interact(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq: &Sequence
                         use crate::panels::generate::{Job, open_for_clip};
                         let one = filmcraft_engine::clip_generate::selected(&app.session).is_some();
                         ui.add_enabled_ui(one, |ui| {
-                            let menu = ui.menu_button(tl!("Generate"), |ui| {
+                            let menu = ui.menu_button(tl!("Make with Assistant"), |ui| {
                                 for job in Job::ALL {
                                     let r = ui.button(format!("{}…", job.label()));
                                     app.auto.add(&format!("timeline.clipMenu.generate.{}", job.id()), r.rect, job.label());
@@ -1470,7 +1470,7 @@ pub(super) fn interact(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq: &Sequence
                                     }
                                 }
                             });
-                            app.auto.add_response("timeline.clipMenu.generate", &menu.response, tl!("Generate"));
+                            app.auto.add_response("timeline.clipMenu.generate", &menu.response, tl!("Make with Assistant"));
                         });
                         continue;
                     }

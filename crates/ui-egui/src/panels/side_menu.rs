@@ -7,7 +7,6 @@ use egui::{Align2, Color32, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 use crate::FilmcraftApp;
 use crate::dock::PAGES;
 use crate::icons::{self, Icon};
-use crate::panels::generate::Kind;
 use crate::theme::Tokens;
 
 pub const WIDTH: f32 = 82.0;
@@ -22,12 +21,11 @@ pub enum Section {
     Effects,
     Colour,
     Maps,
-    Generate,
     Assistant,
 }
 
 impl Section {
-    pub const ALL: [Section; 10] = [
+    pub const ALL: [Section; 9] = [
         Section::Media,
         Section::Edit,
         Section::Titles,
@@ -36,7 +34,6 @@ impl Section {
         Section::Effects,
         Section::Colour,
         Section::Maps,
-        Section::Generate,
         Section::Assistant,
     ];
 
@@ -50,7 +47,6 @@ impl Section {
             Section::Effects => tl!("Effects"),
             Section::Colour => tl!("Colour"),
             Section::Maps => tl!("Maps"),
-            Section::Generate => tl!("Generate"),
             Section::Assistant => tl!("Assistant"),
         }
     }
@@ -65,8 +61,7 @@ impl Section {
             Section::Effects => tl!("Effects, transitions and camera moves"),
             Section::Colour => tl!("Colour grading and scopes"),
             Section::Maps => tl!("Make a map opening"),
-            Section::Generate => tl!("Make shots, music, sounds and voices"),
-            Section::Assistant => tl!("Say what to change, and choose from its suggestions"),
+            Section::Assistant => tl!("Say what to change, or make new shots, music and voices"),
         }
     }
 
@@ -80,7 +75,6 @@ impl Section {
             Section::Effects => Icon::Nest,
             Section::Colour => Icon::Palette,
             Section::Maps => Icon::MapPin,
-            Section::Generate => Icon::Robot,
             Section::Assistant => Icon::Chat,
         }
     }
@@ -95,7 +89,7 @@ impl Section {
             Section::Audio => "Audio",
             Section::Effects => "Effects",
             Section::Colour => "Color",
-            Section::Maps | Section::Generate => "Generate",
+            Section::Maps => "Generate",
             Section::Assistant => "Assistant",
         })
     }
@@ -105,8 +99,6 @@ impl Section {
         let at = app.ui.workspace.as_str();
         match self {
             Section::Edit => !PAGES.contains(&at),
-            Section::Maps => at == "Generate" && app.ui.generate.kind == Kind::Map,
-            Section::Generate => at == "Generate" && app.ui.generate.kind != Kind::Map,
             _ => self.page() == Some(at),
         }
     }
@@ -114,11 +106,6 @@ impl Section {
 
 /// Open `section`'s page.
 pub fn open(app: &mut FilmcraftApp, section: Section) {
-    match section {
-        Section::Maps => app.ui.generate.kind = Kind::Map,
-        Section::Generate if app.ui.generate.kind == Kind::Map => app.ui.generate.kind = Kind::Video,
-        _ => {}
-    }
     match section.page() {
         Some(page) => app.go_to_workspace(page),
         None if section.shown(app) => {}

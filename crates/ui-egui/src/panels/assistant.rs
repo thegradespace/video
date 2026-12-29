@@ -4,26 +4,30 @@
 //!
 //! What was said and small still pictures are sent, and only after the user saw how much and
 //! what it costs. The film and its sound are not sent. The changes are tried on a copy first; the film itself
-//! changes on Apply or Preview, in one undo step. Until then they show dashed on the Timeline
+//! changes on Apply or Preview, in one undo step.
+//! Things the film does not have yet, such as a shot or music, come as a list of their own: they
+//! cost money, and are made by [`super::generate`] when the user presses Make. Until then they show dashed on the Timeline
 //! ([`marks`]).
 //!
 //! Automation ids: `assistant.text`, `assistant.ask`, `assistant.suggest.<n>`, `assistant.stop`,
 //! `assistant.send`, `assistant.back`, `assistant.download`, `assistant.deaf`, `assistant.row.<n>`,
 //! `assistant.time.<n>`, `assistant.apply`, `assistant.preview`, `assistant.keep`,
 //! `assistant.putBack`, `assistant.option.<question>.<n>`, `assistant.own.<question>`,
-//! `assistant.answer`, `assistant.new`, `assistant.keys`, `assistant.key`, `assistant.key.save`,
+//! `assistant.answer`, `assistant.wish.<n>`, `assistant.change.<n>`, `assistant.words.<n>`,
+//! `assistant.length.<n>`, `assistant.makeAll`, `assistant.make`, `assistant.new`, `assistant.keys`, `assistant.key`, `assistant.key.save`,
 //! `assistant.key.remove`, `assistant.key.get`.
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use filmcraft_assistant::{Edit, Reply, Secret, Transport, Turn, keys, live::Live};
+use filmcraft_assistant::{Edit, Range, Reply, Secret, Transport, Turn, keys, live::Live};
 use filmcraft_engine::UndoMark;
 use filmcraft_engine::assistant::{self as engine, Done, Ears, Mark, Step, Study, Transcripts};
 use filmcraft_project::{ItemId, Project};
 use filmcraft_time::Tick;
 
+use super::generate;
 use crate::FilmcraftApp;
 
 pub mod marks;
@@ -82,6 +86,16 @@ struct Row {
     marks: Vec<Mark>,
 }
 
+/// Something new the answer offers to make; `reply.make` has what it is.
+#[derive(Clone, Copy, Debug, Default)]
+struct Offer {
+    ticked: bool,
+    /// Its words and length are on show to be changed.
+    open: bool,
+    /// On its way: it has a card of its own now.
+    sent: bool,
+}
+
 #[derive(Clone, Debug)]
 enum Shown {
     Suggested,
@@ -97,6 +111,7 @@ enum Shown {
 struct Answer {
     reply: Reply,
     rows: Vec<Row>,
+    offers: Vec<Offer>,
     /// The user's answers to the questions.
     picks: Vec<String>,
     shown: Shown,
@@ -122,6 +137,8 @@ enum Stage {
 /// The request being worked on or answered.
 #[derive(Clone, Debug)]
 struct Now {
+    /// Things made before it was asked show above it.
+    id: u64,
     asked: String,
     stage: Stage,
 }
@@ -154,10 +171,13 @@ pub struct AssistantUi {
     project: Option<Arc<()>>,
     faces: Vec<(String, egui::TextureHandle)>,
     typed_key: String,
-    keys_open: bool,
+    /// Whether there is a Claude key; not known until the keys were opened.
+    saved: Option<bool>,
     message: Option<(bool, String)>,
     /// Bring the newest card into view.
     scroll: bool,
+    /// Bring the opened keys into view once more, now that it is known which are saved.
+    show_keys: bool,
     /// Stands in for Claude in tests; no key is read then.
     pub talk: Option<Arc<dyn Transport>>,
 }
@@ -178,7 +198,7 @@ impl AssistantUi {
 
     /// Put the current request away, with what came of it.
     fn fold(&mut self) {
-        let Some(Now { asked, stage: Stage::Answer(a) }) = self.now.take() else { return };
+        let Some(Now { asked, stage: Stage::Answer(a), .. }) = self.now.take() else { return };
         let taken: Vec<&str> = a.reply.changes.iter().zip(&a.rows).filter(|(_, r)| r.ticked).map(|(c, _)| c.title.as_str()).collect();
         let all: Vec<&str> = a.reply.changes.iter().map(|c| c.title.as_str()).collect();
         let mut answered = a.reply.say.clone();
@@ -191,6 +211,11 @@ impl AssistantUi {
                 Shown::Suggested => "\nNothing was applied.".to_owned(),
                 _ => format!("\nApplied: {}.", if taken.is_empty() { "the lined-up film only".into() } else { taken.join("; ") }),
             };
+        }
+        if !a.reply.make.is_empty() {
+            let made: Vec<String> =
+                a.reply.make.iter().zip(&a.offers).map(|(w, o)| format!("{} ({})", w.title, if o.sent { "taken up" } else { "not taken up" })).collect();
+            answered += &format!("\nOffered to make: {}.", made.join("; "));
         }
         let outcome = match a.shown {
             Shown::Suggested if all.is_empty() => String::new(),
@@ -210,7 +235,7 @@ impl AssistantUi {
             w.stop.store(true, Ordering::Relaxed);
         }
         let known = if same_project { std::mem::take(&mut self.known) } else { Transcripts::new() };
-        *self = Self { known, project: self.project.take(), talk: self.talk.take(), keys_open: self.keys_open, ..Self::default() };
+        *self = Self { known, project: self.project.take(), talk: self.talk.take(), saved: self.saved, ..Self::default() };
     }
 }
 
@@ -234,8 +259,9 @@ fn follow_project(app: &mut FilmcraftApp) {
         let d = &mut app.ui.assistant;
         if d.project.is_some() {
             d.clear(false);
+            app.ui.generate.put_away();
         }
-        d.project = Some(open);
+        app.ui.assistant.project = Some(open);
     }
 }
 
@@ -284,12 +310,13 @@ fn ask(app: &mut FilmcraftApp, ctx: &egui::Context, text: &str) {
         app.ui.assistant.say(false, tl!("Say what to change first."));
         return;
     }
+    let id = app.ui.generate.next();
     let d = &mut app.ui.assistant;
     d.fold();
     d.message = None;
     d.scroll = true;
     d.draft.clear();
-    d.now = Some(Now { asked: text, stage: Stage::Look });
+    d.now = Some(Now { id, asked: text, stage: Stage::Look });
     match key(app) {
         Ok(Some(_)) => look(app, ctx),
         Ok(None) => stage(app, Stage::Key),
@@ -406,7 +433,7 @@ fn make(app: &mut FilmcraftApp, ctx: &egui::Context, preview: bool) {
     let study = study.fork();
     begin(app, ctx, Doing::Make, preview, move |_| {
         let edits: Vec<&Edit> = edits.iter().collect();
-        study.run(&edits, &super::generate::folder()).map(Outcome::Made).map_err(|e| e.to_string())
+        study.run(&edits, &generate::folder()).map(Outcome::Made).map_err(|e| e.to_string())
     });
 }
 
@@ -433,9 +460,76 @@ fn land(app: &mut FilmcraftApp, done: &Done, preview: bool) {
     let lined = usize::from(study.lined_up().is_some());
     a.count = a.rows.iter().filter(|r| r.ticked).count() + lined;
     a.shown = if preview { Shown::Preview { before, landed } } else { Shown::Applied };
+    if !preview {
+        settled(app);
+    }
     app.ui.assistant.scroll = true;
     if !lost.is_empty() {
         app.ui.assistant.say(false, tlf!("Left out, because it could not be made: {changes}.", changes = lost.join(", ")));
+    }
+}
+
+/// The changes are in the film to stay: what was offered with them moves with the cuts.
+fn settled(app: &mut FilmcraftApp) {
+    let Some(id) = app.ui.assistant.now.as_ref().map(|n| n.id) else { return };
+    let Some(a) = app.ui.assistant.answer() else { return };
+    let cuts = a.reply.changes.iter().zip(&a.rows).filter(|(_, r)| r.ticked);
+    let cuts: Vec<Range> = cuts.filter_map(|(c, _)| if let Edit::Remove(r) = &c.edit { Some(r.clone()) } else { None }).flatten().collect();
+    for wish in &mut a.reply.make {
+        wish.at = generate::making::after_cuts(wish.at, &cuts);
+    }
+    generate::making::moved(&mut app.ui.generate, id, &cuts);
+}
+
+/// Whether finished shots and sounds wait: putting them in now would leave the open suggestions
+/// about a film that is no longer there.
+pub(super) fn holds(app: &mut FilmcraftApp) -> bool {
+    let fits = fits(app);
+    let d = &app.ui.assistant;
+    d.work.is_some()
+        || match &d.now {
+            Some(Now { stage: Stage::Look | Stage::Confirm { .. }, .. }) => true,
+            Some(Now { stage: Stage::Answer(a), .. }) => match a.shown {
+                Shown::Suggested => fits && a.rows.iter().any(|r| r.ticked),
+                Shown::Preview { .. } => true,
+                Shown::Applied => false,
+            },
+            _ => false,
+        }
+}
+
+/// Send the ticked offers, each to its own service. Nothing goes unless all of them can.
+fn make_offers(app: &mut FilmcraftApp, ctx: &egui::Context) {
+    let film = generate::Film::of(app);
+    let Some(id) = app.ui.assistant.now.as_ref().map(|n| n.id) else { return };
+    let Some(a) = app.ui.assistant.answer() else { return };
+    let taken = a.reply.make.iter().zip(&a.offers).enumerate().filter(|(_, (_, o))| o.ticked && !o.sent);
+    let wishes: Vec<(usize, filmcraft_assistant::Wish)> = taken.map(|(n, (w, _))| (n, w.clone())).collect();
+    let mut keyed = Vec::new();
+    for (n, wish) in wishes {
+        let request = generate::making::wished(&app.ui.generate, &wish, &film);
+        if let Some(problem) = request.problem() {
+            if let Some(o) = app.ui.assistant.answer().and_then(|a| a.offers.get_mut(n)) {
+                o.open = true;
+            }
+            app.ui.assistant.say(false, format!("{}: {problem}", wish.title));
+            return;
+        }
+        match generate::need_key(app, request.provider()) {
+            Ok(key) => keyed.push((n, wish, key)),
+            Err(e) => return app.ui.assistant.say(false, e),
+        }
+    }
+    app.ui.assistant.message = None;
+    for (n, wish, key) in keyed {
+        match generate::making::from_wish(app, ctx, &wish, id, key) {
+            Ok(()) => {
+                if let Some(o) = app.ui.assistant.answer().and_then(|a| a.offers.get_mut(n)) {
+                    *o = Offer { sent: true, ..Offer::default() };
+                }
+            }
+            Err(e) => return app.ui.assistant.say(false, e),
+        }
     }
 }
 
@@ -482,7 +576,8 @@ fn poll(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 .map(|(c, failed)| Row { ticked: failed.is_none(), marks: if failed.is_none() { study.marks(&c.edit) } else { Vec::new() }, failed })
                 .collect();
             let picks = vec![String::new(); reply.questions.len()];
-            stage(app, Stage::Answer(Answer { reply, rows, picks, shown: Shown::Suggested, count: 0 }));
+            let offers = vec![Offer { ticked: true, ..Offer::default() }; reply.make.len()];
+            stage(app, Stage::Answer(Answer { reply, rows, offers, picks, shown: Shown::Suggested, count: 0 }));
         }
         Ok(Outcome::Made(done)) => land(app, &done, work.preview),
         Err(e) => {

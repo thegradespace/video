@@ -41,6 +41,7 @@ fn main() {
     let Some(key) = std::env::var_os("GS_LIVE_CLAUDE_KEY_FILE").and_then(|f| std::fs::read_to_string(f).ok()).map(Secret::new) else { return };
     let reply = ask(&Live, Some(&key), &m, &p).unwrap_or_else(|e| panic!("ask: {e:?}"));
     println!("{:.1}s answered: {}", started.elapsed().as_secs_f32(), reply.say);
+    println!("to make {:#?}", reply.make);
     println!("questions {:?}\ndropped {:?}", reply.questions, reply.dropped);
     let edits: Vec<_> = reply.changes.iter().map(|c| &c.edit).collect();
     let done = study.run(&edits, std::path::Path::new(out)).expect("run");

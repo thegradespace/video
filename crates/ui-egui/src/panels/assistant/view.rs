@@ -4,14 +4,14 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use egui::{Align, Color32, Frame, Rect, RichText, Stroke, pos2, vec2};
-use filmcraft_assistant::{Edit, Secret, What, keys};
+use filmcraft_assistant::{Edit, Making, Secret, What, Wish, keys};
 use filmcraft_engine::assistant::{Step, Study};
 use filmcraft_time::Tick;
 
-use super::{Answer, AssistantUi, Doing, Now, Shown, Stage};
+use super::{Answer, AssistantUi, Doing, Now, Offer, Shown, Stage};
 use crate::FilmcraftApp;
 use crate::icons::{self, Icon};
-use crate::panels::generate::{heading, note};
+use crate::panels::generate::{self, GenerateUi, button, card, clock, heading, main_button, message, note};
 use crate::theme::Tokens;
 
 const PAD: f32 = 14.0;
@@ -30,7 +30,9 @@ enum Action {
     Keep,
     PutBack,
     Answer,
+    MakeOffers,
     New,
+    LookForKeys,
     SaveKey,
     RemoveKey,
     GetKey,
@@ -39,23 +41,19 @@ enum Action {
 /// What the parts of the panel share: colours, the control register, and what was clicked.
 struct Cx<'a> {
     t: Tokens,
-    auto: &'a mut crate::automation::Registry,
     action: Option<Action>,
     /// The suggestions are about the film as it is.
     fits: bool,
     busy: bool,
+    /// The same for what makes new things.
+    make: generate::Cx<'a>,
 }
 
 impl Cx<'_> {
     /// Registers a control for automation, cut to the part in view.
     fn seen(&mut self, ui: &egui::Ui, id: &str, r: &egui::Response, label: &str) {
-        self.auto.add(&format!("assistant.{id}"), r.rect.intersect(ui.clip_rect()), label);
+        self.make.auto.add(&format!("assistant.{id}"), r.rect.intersect(ui.clip_rect()), label);
     }
-}
-
-fn clock(seconds: f64) -> String {
-    let s = seconds.max(0.0) as u64;
-    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
 fn icon_of(edit: &Edit) -> Icon {
@@ -72,25 +70,6 @@ fn icon_of(edit: &Edit) -> Icon {
         Edit::Fade { .. } => Icon::Adjust,
         Edit::Dissolve { .. } => Icon::Nest,
     }
-}
-
-fn button(ui: &mut egui::Ui, t: &Tokens, text: &str, enabled: bool) -> egui::Response {
-    let ink = if enabled { t.text } else { t.text_dim };
-    ui.add_enabled(enabled, egui::Button::new(RichText::new(text).size(13.0).color(ink)).stroke(Stroke::new(1.0, t.text_dim)).min_size(vec2(0.0, 30.0)))
-}
-
-fn main(ui: &mut egui::Ui, t: &Tokens, text: &str, enabled: bool) -> egui::Response {
-    let ink = if enabled { Color32::WHITE } else { t.text_dim };
-    let fill = if enabled { t.accent } else { t.field_bg };
-    ui.add_enabled(enabled, egui::Button::new(RichText::new(text).font(Tokens::semibold(13.0)).color(ink)).fill(fill).min_size(vec2(0.0, 30.0)))
-}
-
-fn card(ui: &mut egui::Ui, t: &Tokens, add: impl FnOnce(&mut egui::Ui)) {
-    let w = ui.available_width();
-    Frame::new().fill(t.field_bg).stroke(Stroke::new(1.0, t.field_border)).corner_radius(8.0).inner_margin(12.0).show(ui, |ui| {
-        ui.set_width(w - 26.0);
-        add(ui);
-    });
 }
 
 /// Boxes to tick and type in stand out from what is behind them.
@@ -121,9 +100,13 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     ui.painter().rect_filled(rect, 0.0, t.panel_bg);
     let fits = super::fits(app);
     faces(app, ui.ctx());
+    let held = super::holds(app);
+    let shots = generate::making::faces(app, ui.ctx());
+    let film = generate::Film::of(app);
     let cameras = app.session.active_sequence().is_some_and(|q| q.video_tracks.iter().filter(|t| !t.items.is_empty()).count() > 1);
     let d = &mut app.ui.assistant;
-    let mut cx = Cx { t, auto: &mut app.auto, action: None, fits, busy: d.work.is_some() };
+    let g = &mut app.ui.generate;
+    let mut cx = Cx { t, action: None, fits, busy: d.work.is_some(), make: generate::Cx { t, auto: &mut app.auto, film, action: None } };
     let body = Rect::from_min_max(pos2(rect.min.x + PAD, rect.min.y + 10.0), pos2(rect.max.x - PAD, rect.max.y - 8.0));
     // the box to type in stays in view: as high as it was last drawn, but never most of the panel
     let foot_id = egui::Id::unique("assistant-foot-height");
@@ -135,8 +118,13 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     egui::ScrollArea::vertical().id_salt("assistant-scroll").auto_shrink([false, false]).show(&mut child, |ui| {
         ui.set_max_width(ui.available_width() - 8.0);
         clear_outlines(ui, &t);
-        conversation(d, ui, &mut cx);
-        key_section(d, ui, &mut cx);
+        conversation(d, g, &shots, held, ui, &mut cx);
+        generate::making_part(g, ui, &mut cx.make);
+        generate::unfetched(g, ui, &mut cx.make);
+        if let Some(m) = g.message.as_ref().filter(|_| !g.form) {
+            message(ui, &t, m);
+        }
+        key_section(d, g, ui, &mut cx);
         ui.add_space(6.0);
     });
 
@@ -145,19 +133,23 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let drawn = egui::ScrollArea::vertical().id_salt("assistant-foot-scroll").auto_shrink([false, true]).max_height(foot).show(&mut child, |ui| {
         ui.set_max_width(ui.available_width() - 8.0);
         clear_outlines(ui, &t);
-        composer(d, ui, cameras, &mut cx);
+        composer(d, g, ui, cameras, &mut cx);
     });
     let wanted = drawn.content_size.y.ceil() + 2.0;
     if (wanted - ui.data(|d| d.get_temp::<f32>(foot_id)).unwrap_or(0.0)).abs() > 0.5 {
         ui.data_mut(|d| d.insert_temp(foot_id, wanted));
         ui.ctx().request_repaint();
     }
-    if let Some(action) = cx.action {
+    let (action, make) = (cx.action, cx.make.action);
+    if let Some(action) = make {
+        generate::act(app, ui.ctx(), action);
+    }
+    if let Some(action) = action {
         act(app, ui.ctx(), action);
     }
 }
 
-fn conversation(d: &mut AssistantUi, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+fn conversation(d: &mut AssistantUi, g: &mut GenerateUi, shots: &generate::making::Faces, held: bool, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     let t = &cx.t.clone();
     if !d.faces.is_empty() {
         cameras_row(&d.faces, ui, t);
@@ -169,7 +161,7 @@ fn conversation(d: &mut AssistantUi, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
             ui,
             t,
             tl!(
-                "It can line up cameras that filmed the same thing, cut to whoever is speaking, cut pauses, add titles, captions, music, risers and fades. You choose what goes in."
+                "It can line up cameras that filmed the same thing, cut to whoever is speaking, cut pauses, add titles, captions, risers and fades, and make new shots, music and voices. You choose what goes in."
             ),
         );
         ui.add_space(10.0);
@@ -184,6 +176,8 @@ fn conversation(d: &mut AssistantUi, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         }
         ui.add_space(12.0);
     }
+    let since = d.now.as_ref().map_or(u64::MAX, |n| n.id);
+    generate::making::cards(g, shots, held, |m| m.id < since, ui, &mut cx.make);
     let study = d.study.clone();
     let work = d.work.as_ref().map(|w| w.at());
     if let Some(now) = &mut d.now {
@@ -193,15 +187,15 @@ fn conversation(d: &mut AssistantUi, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
             ui.scroll_to_rect(Rect::from_min_size(top, vec2(1.0, ui.clip_rect().height())), Some(Align::Min));
         }
         stage(now, &mut d.typed_key, study.as_deref(), work, ui, cx);
+        if let (Stage::Answer(a), None) = (&mut now.stage, work)
+            && !a.reply.make.is_empty()
+        {
+            offers(a, g, ui, cx);
+        }
+        generate::making::cards(g, shots, held, |m| m.id > since, ui, &mut cx.make);
     }
-    if let Some((good, text)) = &d.message {
-        ui.add_space(8.0);
-        let w = ui.available_width();
-        let line = if *good { t.accent } else { t.text_dim };
-        Frame::new().fill(t.field_bg).stroke(Stroke::new(1.0, line)).corner_radius(6.0).inner_margin(10.0).show(ui, |ui| {
-            ui.set_width(w - 22.0);
-            ui.label(RichText::new(text).color(t.text).size(12.5));
-        });
+    if let Some(m) = &d.message {
+        message(ui, t, m);
     }
 }
 
@@ -236,7 +230,7 @@ fn stage(now: &mut Now, typed: &mut String, study: Option<&Study>, work: Option<
             );
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
-                let r = main(ui, t, tl!("Download"), true);
+                let r = main_button(ui, t, tl!("Download"), true);
                 cx.seen(ui, "download", &r, "Download");
                 if r.clicked() {
                     cx.action = Some(Action::Download);
@@ -262,7 +256,7 @@ fn stage(now: &mut Now, typed: &mut String, study: Option<&Study>, work: Option<
             note(ui, t, &tlf!("Your video and sound stay on {here}. Claude keeps what is sent for up to 30 days.", here = HERE));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                let r = main(ui, t, tl!("Send"), true);
+                let r = main_button(ui, t, tl!("Send"), true);
                 cx.seen(ui, "send", &r, "Send");
                 if r.clicked() {
                     cx.action = Some(Action::Send);
@@ -370,7 +364,7 @@ fn questions(a: &mut Answer, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         ui.add_space(4.0);
         note(ui, t, tl!("Leave one empty to let it decide."));
         ui.add_space(6.0);
-        let r = main(ui, t, tl!("Go on"), !cx.busy);
+        let r = main_button(ui, t, tl!("Go on"), !cx.busy);
         cx.seen(ui, "answer", &r, "Go on");
         if r.clicked() {
             cx.action = Some(Action::Answer);
@@ -433,14 +427,16 @@ fn suggestions(a: &mut Answer, study: Option<&Study>, lined: bool, ui: &mut egui
                 cx.action = Some(Action::Go(at));
             }
         }
-        ui.add_space(8.0);
+        if !matches!(a.shown, Shown::Applied) {
+            ui.add_space(8.0);
+        }
         let count = a.rows.iter().filter(|r| r.ticked).count() + usize::from(lined);
         match a.shown {
             Shown::Suggested => {
                 ui.horizontal(|ui| {
                     let label = if count == 1 { tl!("Apply 1 change").to_owned() } else { tlf!("Apply {n} changes", n = count) };
                     let can = open && cx.fits && count > 0;
-                    let r = main(ui, t, &label, can);
+                    let r = main_button(ui, t, &label, can);
                     cx.seen(ui, "apply", &r, &label);
                     if r.clicked() {
                         cx.action = Some(Action::Make { preview: false });
@@ -460,7 +456,7 @@ fn suggestions(a: &mut Answer, study: Option<&Study>, lined: bool, ui: &mut egui
             }
             Shown::Preview { .. } => {
                 ui.horizontal(|ui| {
-                    let r = main(ui, t, tl!("Keep it"), true);
+                    let r = main_button(ui, t, tl!("Keep it"), true);
                     cx.seen(ui, "keep", &r, "Keep it");
                     if r.clicked() {
                         cx.action = Some(Action::Keep);
@@ -475,6 +471,117 @@ fn suggestions(a: &mut Answer, study: Option<&Study>, lined: bool, ui: &mut egui
             Shown::Applied => {}
         }
     });
+}
+
+/// What the answer offers to make. Each costs money, so it is a list of its own with its own button.
+fn offers(a: &mut Answer, g: &mut GenerateUi, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+    let t = &cx.t.clone();
+    let left = a.offers.iter().filter(|o| !o.sent).count();
+    if left == 0 {
+        return;
+    }
+    ui.add_space(8.0);
+    card(ui, t, |ui| {
+        ui.label(RichText::new(tl!("New things to make")).font(Tokens::semibold(13.5)).color(t.text));
+        note(ui, t, tl!("These use your own accounts. Untick what you don't want."));
+        ui.add_space(6.0);
+        let mut total = generate::Total::default();
+        for (n, (w, o)) in a.reply.make.iter_mut().zip(&mut a.offers).enumerate().filter(|(_, (_, o))| !o.sent) {
+            let request = generate::making::wished(g, w, &cx.make.film);
+            if o.ticked {
+                total.add(&request);
+            }
+            offer(n, w, o, &request, ui, cx);
+            // a voice has to be chosen before it can be made
+            let voiceless = w.kind == Making::Voice && g.voice_id.is_empty() && o.ticked;
+            if o.open || voiceless {
+                ui.indent(("offer", n), |ui| {
+                    if o.open {
+                        offer_fields(n, w, ui, cx);
+                    }
+                    if w.kind == Making::Voice {
+                        generate::voice_field(g, ui, &mut cx.make);
+                    }
+                    ui.add_space(6.0);
+                });
+            }
+        }
+        ui.add_space(8.0);
+        let count = a.offers.iter().filter(|o| o.ticked && !o.sent).count();
+        let label = if count == 1 { tl!("Make 1 thing").to_owned() } else { tlf!("Make {n} things", n = count) };
+        let r = main_button(ui, t, &label, count > 0);
+        cx.seen(ui, "makeAll", &r, &label);
+        if r.clicked() {
+            cx.action = Some(Action::MakeOffers);
+        }
+        ui.add_space(4.0);
+        if count > 0 {
+            note(ui, t, &total.text());
+        }
+        note(ui, t, tl!("Only the words you see under Change are sent. Each one goes on a track of its own."));
+    });
+}
+
+/// One thing to make: what it is, where it goes, who makes it and what it costs.
+fn offer(n: usize, w: &Wish, o: &mut Offer, request: &filmcraft_generate::Request, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+    let t = &cx.t.clone();
+    let (at, service) = (clock(w.at), request.provider().label());
+    let what = if w.kind == Making::Voice {
+        tlf!("At {at}, sent to {service}", at = at, service = service)
+    } else {
+        tlf!("{seconds} seconds at {at}, sent to {service}", seconds = (w.seconds * 10.0).round() / 10.0, at = at, service = service)
+    };
+    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().min.y, Stroke::new(1.0, t.field_border));
+    ui.add_space(7.0);
+    ui.horizontal_top(|ui| {
+        let r = crate::widgets::accessible_name(ui.add(egui::Checkbox::without_text(&mut o.ticked)), &w.title);
+        cx.seen(ui, &format!("wish.{n}"), &r, &w.title);
+        let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), egui::Sense::hover());
+        icons::paint(ui.painter(), rect, generate::making::kind_of(w.kind).icon(), t.timecode);
+        let width = (ui.available_width() - 84.0).max(60.0);
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            ui.label(RichText::new(&w.title).font(Tokens::semibold(13.0)).color(t.text));
+            note(ui, t, &what);
+            let label = if o.open { tl!("Done") } else { tl!("Change") };
+            let r = ui.link(RichText::new(label).size(12.5).color(t.timecode));
+            cx.seen(ui, &format!("change.{n}"), &r, &format!("{label}: {}", w.title));
+            if r.clicked() {
+                o.open = !o.open;
+            }
+        });
+        ui.label(RichText::new(generate::short_price(request.price())).size(12.5).color(t.text));
+    });
+    ui.add_space(5.0);
+}
+
+fn offer_fields(n: usize, w: &mut Wish, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+    let t = &cx.t.clone();
+    let title = match w.kind {
+        Making::Shot => tl!("Describe the shot"),
+        Making::Music => tl!("Describe the music"),
+        Making::Sound => tl!("Describe the sound"),
+        Making::Voice => tl!("What the voice says"),
+    };
+    heading(ui, t, title);
+    let edit = egui::TextEdit::multiline(&mut w.words).desired_width(f32::INFINITY).desired_rows(3).char_limit(2400);
+    let r = crate::widgets::accessible_name(ui.add(edit), title);
+    cx.seen(ui, &format!("words.{n}"), &r, title);
+    if w.kind == Making::Voice {
+        return;
+    }
+    heading(ui, t, tl!("Length"));
+    let r = if w.kind == Making::Shot {
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut w.seconds, 5.0, tl!("5 seconds"));
+            ui.radio_value(&mut w.seconds, 10.0, tl!("10 seconds"))
+        })
+        .inner
+    } else {
+        let (range, step) = if w.kind == Making::Music { (10.0..=360.0, 1.0) } else { (0.5..=30.0, 0.1) };
+        ui.add(crate::widgets::number_drag(&mut w.seconds).range(range).speed(step).max_decimals(1).suffix(" s"))
+    };
+    cx.seen(ui, &format!("length.{n}"), &r, "Length");
 }
 
 /// One line of the list.
@@ -567,14 +674,15 @@ fn faces(app: &mut FilmcraftApp, ctx: &egui::Context) {
     }
 }
 
-fn composer(d: &mut AssistantUi, ui: &mut egui::Ui, cameras: bool, cx: &mut Cx<'_>) {
+fn composer(d: &mut AssistantUi, g: &mut GenerateUi, ui: &mut egui::Ui, cameras: bool, cx: &mut Cx<'_>) {
     let t = &cx.t.clone();
     // a preview is kept or put back before anything else is asked
     let preview = matches!(&d.now, Some(Now { stage: Stage::Answer(a), .. }) if matches!(a.shown, Shown::Preview { .. }));
     let waiting = matches!(&d.now, Some(Now { stage: Stage::Confirm { .. } | Stage::Model(_), .. }));
-    ui.add_enabled_ui(d.work.is_none() && !preview && !waiting, |ui| {
+    let free = d.work.is_none() && !preview && !waiting;
+    ui.add_enabled_ui(free, |ui| {
         if d.draft.is_empty() {
-            let ideas = [tl!("Cut the pauses"), tl!("Make a 30-second clip"), tl!("Add captions"), tl!("Cut to whoever is speaking")];
+            let ideas = [tl!("Cut the pauses"), tl!("Add captions"), tl!("Add soft music"), tl!("Cut to whoever is speaking")];
             ui.horizontal_wrapped(|ui| {
                 for (n, idea) in ideas.into_iter().enumerate().filter(|(n, _)| *n < 3 || cameras) {
                     let r = ui.add(egui::Button::new(RichText::new(idea).size(12.0).color(t.text)).corner_radius(12.0).stroke(Stroke::new(1.0, t.text_dim)));
@@ -586,7 +694,7 @@ fn composer(d: &mut AssistantUi, ui: &mut egui::Ui, cameras: bool, cx: &mut Cx<'
             });
             ui.add_space(6.0);
         }
-        let hint = tl!("Say what to change…");
+        let hint = tl!("Say what to change or make…");
         // Return sends, Shift+Return starts a new line
         let line = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter);
         let edit = egui::TextEdit::multiline(&mut d.draft).hint_text(hint).desired_width(f32::INFINITY).desired_rows(2).char_limit(4000).return_key(line);
@@ -596,11 +704,18 @@ fn composer(d: &mut AssistantUi, ui: &mut egui::Ui, cameras: bool, cx: &mut Cx<'
         if r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.is_none()) {
             cx.action = Some(Action::Ask);
         }
-        ui.add_space(6.0);
-        let r = main(ui, t, tl!("Ask"), true);
+    });
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        let r = main_button(ui, t, tl!("Ask"), free);
         cx.seen(ui, "ask", &r, "Ask");
         if r.clicked() {
             cx.action = Some(Action::Ask);
+        }
+        let r = button(ui, t, tl!("Make…"), true).on_hover_text(tl!("Make a shot, music, a sound or a voice yourself. No Claude key needed."));
+        cx.seen(ui, "make", &r, "Make…");
+        if r.clicked() {
+            g.toggle_menu();
         }
     });
     let text = if preview { tl!("Keep the preview or put it back first.") } else { tl!("You see what is sent, and what it costs, before it goes.") };
@@ -626,7 +741,7 @@ fn key_field(typed: &mut String, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     });
 }
 
-fn key_section(d: &mut AssistantUi, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+fn key_section(d: &mut AssistantUi, g: &mut GenerateUi, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     let t = &cx.t.clone();
     ui.add_space(12.0);
     if d.work.is_none() && !(d.past.is_empty() && d.now.is_none()) {
@@ -637,23 +752,46 @@ fn key_section(d: &mut AssistantUi, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         }
         ui.add_space(6.0);
     }
-    // already on show in the card
-    if matches!(&d.now, Some(Now { stage: Stage::Key, .. })) {
-        return;
+    let top = ui.cursor().min;
+    let (r, open) = crate::widgets::section_header(ui, egui::Id::unique("assistant-keys"), tl!("Keys"), g.keys_open, t, true);
+    cx.seen(ui, "keys", &r, "Keys");
+    if open && (!g.keys_open || d.saved.is_none()) {
+        cx.action = Some(Action::LookForKeys);
     }
-    let (r, open) = crate::widgets::section_header(ui, egui::Id::unique("assistant-keys"), tl!("Claude key"), d.keys_open, t, true);
-    cx.seen(ui, "keys", &r, "Claude key");
-    d.keys_open = open;
+    let opened = open && !g.keys_open;
+    g.keys_open = open;
     if open {
-        note(ui, t, tl!("Your own Claude account. The key is kept in this computer's keychain. Saving a new one replaces it."));
-        ui.add_space(4.0);
-        key_field(&mut d.typed_key, ui, cx);
-        let r = ui.button(tl!("Remove the saved key"));
-        cx.seen(ui, "key.remove", &r, "Remove the saved key");
-        if r.clicked() {
-            cx.action = Some(Action::RemoveKey);
+        note(ui, t, tl!("Your own accounts. Keys are kept in this computer's keychain and go only to the service they belong to."));
+        heading(ui, t, "Claude");
+        note(ui, t, tl!("Understands what you ask"));
+        if d.saved == Some(true) {
+            ui.horizontal(|ui| {
+                ui.label(tl!("Key saved"));
+                let r = ui.button(tl!("Remove"));
+                cx.seen(ui, "key.remove", &r, "Remove");
+                if r.clicked() {
+                    cx.action = Some(Action::RemoveKey);
+                }
+            });
+        } else if !matches!(&d.now, Some(Now { stage: Stage::Key, .. })) {
+            // otherwise it is on show in the card
+            key_field(&mut d.typed_key, ui, cx);
         }
+        generate::key_rows(g, ui, &mut cx.make);
+        // the section is at the end of the page: bring what was opened into view, and again once
+        // it says which keys are saved
+        if opened || std::mem::take(&mut d.show_keys) {
+            ui.scroll_to_rect(Rect::from_min_max(top, egui::pos2(top.x + 1.0, ui.cursor().min.y)), Some(Align::Min));
+            ui.ctx().request_repaint();
+        }
+        d.show_keys = opened;
     }
+}
+
+/// Look which services have a key. Only a click leads here.
+fn look_for_keys(app: &mut FilmcraftApp) {
+    generate::open_keys(app);
+    app.ui.assistant.saved = Some(app.ui.assistant.talk.is_none() && matches!(keys::read(), Ok(Some(_))));
 }
 
 fn act(app: &mut FilmcraftApp, ctx: &egui::Context, action: Action) {
@@ -686,13 +824,20 @@ fn act(app: &mut FilmcraftApp, ctx: &egui::Context, action: Action) {
             if let Some(a) = app.ui.assistant.answer() {
                 a.shown = Shown::Applied;
             }
+            super::settled(app);
         }
         Action::PutBack => super::put_back(app),
-        Action::New => app.ui.assistant.clear(true),
+        Action::MakeOffers => super::make_offers(app, ctx),
+        Action::LookForKeys => look_for_keys(app),
+        Action::New => {
+            app.ui.assistant.clear(true);
+            app.ui.generate.put_away();
+        }
         Action::SaveKey => {
             let key = Secret::new(std::mem::take(&mut app.ui.assistant.typed_key));
             match keys::store(&key) {
                 Ok(()) => {
+                    app.ui.assistant.saved = Some(true);
                     app.ui.assistant.say(true, tl!("Claude key saved in the keychain."));
                     if matches!(app.ui.assistant.now, Some(Now { stage: Stage::Key, .. })) {
                         super::look(app, ctx);
@@ -702,7 +847,10 @@ fn act(app: &mut FilmcraftApp, ctx: &egui::Context, action: Action) {
             }
         }
         Action::RemoveKey => match keys::remove() {
-            Ok(()) => app.ui.assistant.say(true, tl!("Claude key removed.")),
+            Ok(()) => {
+                app.ui.assistant.saved = Some(false);
+                app.ui.assistant.say(true, tl!("Claude key removed."));
+            }
             Err(e) => app.ui.assistant.say(false, format!("The key could not be removed: {e}")),
         },
         Action::GetKey => crate::links::open(app, ctx, super::KEYS_PAGE),

@@ -42,7 +42,7 @@ fn every_layout_shows_the_timeline_the_viewer_and_the_side_menu() {
         for layout in LAYOUTS {
             let mut d = open(layout);
             d.app().session.prefs.appearance.appearance_mode = mode.into();
-            for id in ["panel.Timeline", "panel.Program", "side.Media", "side.Generate"] {
+            for id in ["panel.Timeline", "panel.Program", "side.Media", "side.Assistant"] {
                 assert!(d.has(id), "{layout}: no {id}");
             }
             save_snapshot(&mut d, 30, &format!("layout-{}-{mode}.png", layout.to_lowercase()));
@@ -62,7 +62,6 @@ fn each_side_menu_item_opens_its_own_page_and_edit_comes_back() {
         ("Effects", "Effects", &[PanelKind::Effects, PanelKind::EffectControls, PanelKind::Program]),
         ("Colour", "Color", &[PanelKind::LumetriColor, PanelKind::LumetriScopes, PanelKind::Program]),
         ("Maps", "Generate", &[PanelKind::Generate, PanelKind::Program]),
-        ("Generate", "Generate", &[PanelKind::Generate, PanelKind::Program]),
     ] {
         d.click(&format!("side.{item}"));
         d.frames(4);

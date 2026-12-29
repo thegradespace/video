@@ -174,3 +174,22 @@ fn a_riser_grows_and_a_hit_dies_away() {
         assert_eq!(sounds::wav(&s).len(), 44 + s.len() * 2);
     }
 }
+
+#[test]
+fn new_things_are_offered_apart_from_the_changes() {
+    let make = |list: Value| read(&json!({"say": "", "questions": [], "changes": [], "make": list}).to_string(), &film()).unwrap();
+    let r = make(json!([
+        {"kind": "shot", "title": "Drone shot", "words": "A coast from above", "from": 0.0, "seconds": 8.0},
+        {"kind": "music", "title": "Soft piano", "words": "Soft piano", "from": 20.0, "amount": -16.0},
+        {"kind": "sound", "title": "", "words": "Waves", "from": 900.0, "seconds": 90.0},
+        {"kind": "voice", "title": "Welcome", "words": "  ", "from": 0.0},
+    ]));
+    assert!(r.changes.is_empty());
+    let [shot, music, sound] = r.make.as_slice() else { panic!("{:?}", r.make) };
+    assert!(shot.seconds == 5.0 || shot.seconds == 10.0, "only lengths the service makes");
+    assert_eq!((music.seconds, music.db), (40.0, -16.0), "to the end of the film");
+    assert!(sound.at <= film().seconds && sound.seconds <= 30.0 && sound.title == "Waves");
+    assert_eq!(r.dropped, ["Welcome"], "a voice needs words");
+    // an answer from before there was a list to make still reads
+    assert!(changes(json!([{"kind": "captions", "title": "Add captions", "why": ""}])).make.is_empty());
+}

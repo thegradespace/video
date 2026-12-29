@@ -130,7 +130,7 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     uic!("window.workspace.focus", "Focus", ["Window", "Workspaces"], None),
     uic!("window.workspace.media", "Media", ["Window", "Workspaces"], None),
     uic!("window.workspace.titles", "Titles", ["Window", "Workspaces"], None),
-    uic!("window.workspace.generate", "Generate", ["Window", "Workspaces"], None),
+    uic!("window.workspace.generate", "Maps", ["Window", "Workspaces"], None),
     uic!("window.workspace.assistant", "Assistant", ["Window", "Workspaces"], None),
     uic!("window.workspace.editing", "Editing", ["Window", "Workspaces"], Some("Alt+Shift+1")),
     uic!("window.workspace.assembly", "Assembly", ["Window", "Workspaces"], Some("Alt+Shift+2")),

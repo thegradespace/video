@@ -22,123 +22,88 @@ impl Driver {
     }
 }
 
-#[test]
-fn nothing_is_sent_before_the_cost_was_shown() {
-    let mut d = Driver::demo();
-    d.app().show_panel(filmcraft_ui_egui::dock::PanelKind::Generate);
-    d.frames(3);
-    // without words there is nothing to ask for
-    d.click("generate.make");
-    d.frames(3);
-    assert!(d.app().ui.generate.asked.is_none());
-    assert_eq!(d.app().ui.generate.message.clone(), Some((false, "Describe the shot first.".into())));
-    d.app().ui.generate.video = "Slow push in, soft morning light".into();
-    for theme in ["dark", "light"] {
-        d.ok("engine.execute", json!({"command": format!("view.theme.{theme}"), "params": {}}));
-        d.click("generate.make");
+/// Opens the chat's form for `kind`, from its menu.
+fn open_form(d: &mut Driver, kind: &str) {
+    if d.has("generate.cancel") {
+        d.click("generate.cancel");
         d.frames(3);
-        assert!(d.app().ui.generate.asked.is_some());
-        assert!(d.has("generate.send") && !d.has("generate.make"));
-        d.picture(theme);
-        d.click("generate.back");
-        d.frames(3);
-        assert!(d.app().ui.generate.asked.is_none());
     }
-    for tab in ["music", "sound", "voice"] {
-        d.click(&format!("generate.tab.{tab}"));
-        d.frames(3);
-        d.picture(tab);
-    }
-    d.click("generate.tab.music");
-    d.frames(2);
-    d.click("generate.filmLength");
-    d.frames(2);
-    assert!((10..=360).contains(&d.app().ui.generate.music_seconds) && d.app().ui.generate.music_seconds != 120);
-    assert!(d.app().ui.generate.running.is_none(), "nothing was started");
+    d.click("assistant.make");
+    d.frames(5);
+    d.click(&format!("generate.kind.{kind}"));
+    d.frames(5);
 }
 
 #[test]
-fn the_clip_tab_works_on_the_selected_clip() {
-    use filmcraft_generate::{Price, Request};
-    use filmcraft_ui_egui::panels::generate::{Job, Kind};
+fn every_kind_opens_from_the_chat_and_nothing_goes_without_words() {
     let mut d = Driver::demo();
-    d.app().show_panel(filmcraft_ui_egui::dock::PanelKind::Generate);
-    d.ok("engine.execute", json!({"command": "timeline.select", "params": {"clips": []}}));
-    d.frames(3);
-    d.click("generate.tab.clip");
-    d.frames(3);
+    d.click("side.Assistant");
+    d.frames(4);
+    d.click("assistant.make");
+    d.frames(5);
+    d.picture("menu");
+    d.click("assistant.make");
+    d.frames(4);
+    assert!(!d.has("generate.kind.video"), "the same button closes the menu");
+    open_form(&mut d, "video");
     d.click("generate.make");
     d.frames(3);
-    assert!(d.app().ui.generate.asked.is_none(), "no clip, no request");
-    let (clip, seconds) = {
+    assert_eq!(d.app().ui.generate.message.clone(), Some((false, "Describe the shot first.".into())));
+    for kind in ["music", "sound", "voice"] {
+        open_form(&mut d, kind);
+        assert!(d.has("generate.make"), "{kind}");
+        d.click("generate.make");
+        d.frames(3);
+        assert!(d.app().ui.generate.form && d.app().ui.generate.message.is_some(), "{kind} needs words");
+        d.picture(kind);
+    }
+    open_form(&mut d, "music");
+    d.click("generate.filmLength");
+    d.frames(2);
+    assert!((10..=360).contains(&d.app().ui.generate.music_seconds) && d.app().ui.generate.music_seconds != 120);
+    assert!(d.app().ui.generate.makings.is_empty(), "nothing was started");
+}
+
+#[test]
+fn the_clip_form_works_on_the_selected_clip() {
+    use filmcraft_ui_egui::panels::generate::Job;
+    let mut d = Driver::demo();
+    d.click("side.Assistant");
+    d.ok("engine.execute", json!({"command": "timeline.select", "params": {"clips": []}}));
+    d.frames(3);
+    open_form(&mut d, "clip");
+    d.click("generate.make");
+    d.frames(3);
+    assert!(d.app().ui.generate.form && d.app().ui.generate.makings.is_empty(), "no clip, no request");
+    let clip = {
         let q = d.app().session.active_sequence().unwrap();
-        let it = q.video_tracks[0].items.iter().find(|i| (3.0..=10.0).contains(&i.duration.seconds())).expect("a clip of 3 to 10 seconds");
-        (it.id, it.duration.seconds())
+        q.video_tracks[0].items.iter().find(|i| (3.0..=10.0).contains(&i.duration.seconds())).expect("a clip of 3 to 10 seconds").id
     };
     d.ok("engine.execute", json!({"command": "timeline.select", "params": {"clips": [clip.0]}}));
     d.frames(3);
     for job in Job::ALL {
         d.click(&format!("generate.job.{}", job.id()));
         d.frames(3);
-        let place = job as usize;
         if matches!(job, Job::Extend | Job::Change) {
-            d.app().ui.generate.clip[place].clear();
+            d.app().ui.generate.clip[job as usize].clear();
             d.click("generate.make");
             d.frames(3);
-            assert!(d.app().ui.generate.asked.is_none(), "{job:?} needs words");
-            d.app().ui.generate.clip[place] = "Gently falling snow".into();
+            assert!(d.app().ui.generate.message.is_some(), "{job:?} needs words");
+            d.app().ui.generate.clip[job as usize] = "Gently falling snow".into();
         }
-        for theme in ["dark", "light"] {
-            d.ok("engine.execute", json!({"command": format!("view.theme.{theme}"), "params": {}}));
-            d.frames(2);
-            d.picture(&format!("clip-{}-{theme}", job.id()));
-        }
-        d.click("generate.make");
-        d.frames(3);
-        assert_eq!(d.app().ui.generate.message, None);
-        let request = d.app().ui.generate.asked.as_ref().expect("asked").request().clone();
-        let cost = match (job, &request) {
-            (Job::Extend, Request::Video { picture: Some(p), .. }) => {
-                assert_eq!(p.bytes[..2], [0xff, 0xd8]);
-                0.35
-            }
-            (Job::Effect, Request::Overlay { .. }) => 0.35,
-            (Job::Sound, Request::ClipSound { .. }) => 0.02 * seconds,
-            (Job::Change, Request::ClipChange { .. }) => 0.282 * seconds,
-            other => panic!("{other:?}"),
-        };
-        assert!(matches!(request.price(), Price::About(x) if (x - cost).abs() < 1e-6), "{job:?}: {:?}", request.price());
-        d.picture(&format!("clip-{}-asked", job.id()));
-        d.click("generate.back");
-        d.frames(3);
+        d.picture(&format!("clip-{}", job.id()));
     }
-    // a clip that was trimmed after the price was shown is not sent
-    d.click("generate.make");
-    d.frames(3);
-    d.app()
-        .session
-        .edit_sequence("Trim", |q, _, _| {
-            q.find_item_mut(clip).unwrap().1.duration.0 /= 2;
-            Ok(())
-        })
-        .unwrap();
-    d.click("generate.send");
-    d.frames(3);
-    assert!(d.app().ui.generate.running.is_none());
-    assert!(d.app().ui.generate.message.clone().is_some_and(|(good, text)| !good && text.contains("Nothing was sent")));
-    assert_eq!(d.app().ui.generate.kind, Kind::Clip);
+    assert!(d.app().ui.generate.makings.is_empty());
 }
 
 #[test]
 fn a_flight_needs_a_place_and_no_key() {
     let mut d = Driver::demo();
-    d.app().show_panel(filmcraft_ui_egui::dock::PanelKind::Generate);
-    d.frames(3);
-    d.click("generate.tab.map");
-    d.frames(3);
+    d.click("side.Maps");
+    d.frames(4);
     d.click("generate.map.make");
     d.frames(3);
-    assert!(d.app().ui.generate.running.is_none(), "no place, no flight");
+    assert!(d.app().ui.generate.makings.is_empty(), "no place, no flight");
     let paste = |d: &mut Driver, text: &str| {
         d.click("generate.map.search");
         d.frames(2);
@@ -152,7 +117,7 @@ fn a_flight_needs_a_place_and_no_key() {
     paste(&mut d, "https://maps.apple.com/?ll=52.5,-0.128&q=Example%20Hall");
     assert_eq!(d.app().ui.generate.map.title, "Example Hall", "the name follows the place");
     paste(&mut d, "Example Church, High Street");
-    assert!(d.app().ui.generate.map.chosen.is_none() && d.app().ui.generate.running.is_none(), "words are not looked up");
+    assert!(d.app().ui.generate.map.chosen.is_none() && d.app().ui.generate.makings.is_empty(), "words are not looked up");
     d.picture("map-words");
     paste(&mut d, "https://www.google.com/maps/place/Example+Church/@51.5,-0.128,17z");
     d.app().ui.generate.map.title = "Our church".into();
@@ -165,7 +130,7 @@ fn a_flight_needs_a_place_and_no_key() {
         d.frames(3);
         d.picture(&format!("map-{theme}"));
     }
-    assert!(d.app().ui.generate.running.is_none() && d.app().ui.generate.asked.is_none());
+    assert!(d.app().ui.generate.makings.is_empty());
 }
 
 #[test]
@@ -201,7 +166,7 @@ fn the_clip_menu_opens_the_panel_on_a_job() {
     d.frames(3);
     let ui = &d.app().ui.generate;
     assert_eq!((ui.kind, ui.job), (Kind::Clip, Job::Change));
-    assert!(ui.asked.is_none() && ui.running.is_none());
+    assert!(ui.form && ui.makings.is_empty());
     assert_eq!(filmcraft_engine::clip_generate::selected(&d.app().session).map(|i| i.id), Some(clip));
     assert!(d.has("generate.make"), "the panel came forward");
 }

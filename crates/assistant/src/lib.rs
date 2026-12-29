@@ -18,7 +18,7 @@ mod reply;
 pub mod sounds;
 
 pub use prompt::{Prompt, prompt};
-pub use reply::{Change, Edge, Edit, Lane, Place, Question, Range, Reply, Shot, read, schema};
+pub use reply::{Change, Edge, Edit, Lane, Making, Place, Question, Range, Reply, Shot, Wish, read, schema};
 
 /// Most still pictures in one request. Anthropic takes 100; the rest is room.
 pub const MAX_STILLS: usize = 90;

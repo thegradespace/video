@@ -34,6 +34,11 @@ pub(crate) fn button(app: &mut FilmcraftApp, ui: &mut Ui, id: &str, label: &str,
     r.clicked()
 }
 
+/// What a recoverable project is called.
+fn name_of(candidate: &serde_json::Value) -> &str {
+    candidate["projectName"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or(tl!("Untitled"))
+}
+
 pub fn show_recovery(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
     let t = app.tokens;
     let list = app.session.execute("file.recoveryList", json!({})).unwrap_or_default();
@@ -51,7 +56,7 @@ pub fn show_recovery(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
             ui.separator();
             ui.add_space(6.0);
             let c = &items[choice];
-            let name = c["projectName"].as_str().unwrap_or(tl!("Untitled"));
+            let name = name_of(c);
             let when = c["savedAt"].as_str().unwrap_or("");
             let why = if c["cleanExit"].as_bool() == Some(true) {
                 tlf!("FilmCraft was closed while “{name}” had unsaved changes.", name)
@@ -63,14 +68,14 @@ pub fn show_recovery(app: &mut FilmcraftApp, ctx: &egui::Context) -> bool {
             ui.label(RichText::new(tlf!("Recover unsaved changes from {when}?", when)).size(13.5).color(t.text));
             if let Some(p) = c["projectPath"].as_str() {
                 ui.label(RichText::new(p).size(11.5).color(t.text_dim));
-            } else {
+            } else if c["pid"].as_u64() != Some(0) {
                 ui.label(RichText::new(tl!("The project had not been saved yet.")).size(11.5).color(t.text_dim));
             }
             if items.len() > 1 {
                 ui.add_space(8.0);
                 ui.label(RichText::new(tlf!("{n} sessions have unsaved changes:", n = items.len())).size(12.0).color(t.text_dim));
                 for (i, it) in items.iter().enumerate() {
-                    let label = format!("{} — {}", it["projectName"].as_str().unwrap_or(tl!("Untitled")), it["savedAt"].as_str().unwrap_or(""));
+                    let label = format!("{} — {}", name_of(it), it["savedAt"].as_str().unwrap_or(""));
                     let r = ui.radio(choice == i, RichText::new(&label).size(12.5));
                     app.auto.add(&format!("recovery.item.{i}"), r.rect, &label);
                     if r.clicked() {

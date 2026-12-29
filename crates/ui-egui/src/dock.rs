@@ -107,7 +107,7 @@ impl PanelKind {
             PanelKind::EssentialGraphics => "Essential Graphics",
             PanelKind::EssentialSound => "Essential Sound",
             PanelKind::TextToSpeech => "Text to Speech",
-            PanelKind::Generate => "Generate",
+            PanelKind::Generate => "Maps",
             PanelKind::Assistant => "Assistant",
             PanelKind::Properties => "Properties",
             PanelKind::Text => "Text",
@@ -853,7 +853,7 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
                 tabs(&[Timeline], 0),
             ),
         ),
-        // Maps and Generate: what to make on the left, and where it lands on the right.
+        // The Maps page, under the name it was first saved with: the flight on the left, and where it lands on the right.
         "Generate" => vsplit(
             Ratio(0.62),
             hsplit(
@@ -903,7 +903,7 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
             hsplit(
                 Ratio(0.72),
                 hsplit(Ratio(0.5), tabs(&[Source, EffectControls, AudioClipMixer, Metadata], 0), tabs(&[Program], 0)),
-                tabs(&[Properties, EssentialGraphics, Text, Generate], 0),
+                tabs(&[Properties, EssentialGraphics, Text, Assistant], 0),
             ),
             hsplit(Ratio(0.29), tabs(&[Project, MediaBrowser, Libraries, Info, Effects, Markers, History], 0), bottom_editing()),
         ),

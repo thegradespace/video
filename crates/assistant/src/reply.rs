@@ -11,6 +11,8 @@ pub struct Reply {
     pub say: String,
     pub questions: Vec<Question>,
     pub changes: Vec<Change>,
+    /// New things to make. They cost the person money, so they are only ever offered.
+    pub make: Vec<Wish>,
     /// Changes left out because they did not fit the film, by title.
     pub dropped: Vec<String>,
 }
@@ -26,6 +28,31 @@ pub struct Change {
     pub title: String,
     pub why: String,
     pub edit: Edit,
+}
+
+/// What a service can make from words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Making {
+    Shot,
+    Music,
+    Sound,
+    Voice,
+}
+
+/// Something new to make, and where it goes in the film.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wish {
+    pub kind: Making,
+    pub title: String,
+    pub why: String,
+    /// What it shows or sounds like; for a voice, the words it says.
+    pub words: String,
+    /// Seconds in the film before any change.
+    pub at: f64,
+    /// How long it is to be; 0 for a voice, which takes as long as its words.
+    pub seconds: f64,
+    pub db: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -129,13 +156,26 @@ pub fn schema() -> Value {
         }),
         &["kind", "title", "why"],
     );
+    let wish = object(
+        json!({
+            "kind": {"type": "string", "enum": ["shot", "music", "sound", "voice"]},
+            "title": text(),
+            "why": text(),
+            "words": text(),
+            "from": number(),
+            "seconds": number(),
+            "amount": number(),
+        }),
+        &["kind", "title", "words", "from"],
+    );
     object(
         json!({
             "say": text(),
             "questions": list(object(json!({"question": text(), "options": list(text())}), &["question", "options"])),
             "changes": list(change),
+            "make": list(wish),
         }),
-        &["say", "questions", "changes"],
+        &["say", "questions", "changes", "make"],
     )
 }
 
@@ -147,6 +187,22 @@ struct RawReply {
     questions: Vec<Question>,
     #[serde(default)]
     changes: Vec<RawChange>,
+    #[serde(default)]
+    make: Vec<RawWish>,
+}
+
+#[derive(Deserialize)]
+struct RawWish {
+    kind: Making,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    why: String,
+    #[serde(default)]
+    words: String,
+    from: Option<f64>,
+    seconds: Option<f64>,
+    amount: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -176,6 +232,7 @@ struct RawChange {
 /// Longest lists and texts taken from an answer.
 const MOST_CHANGES: usize = 40;
 const MOST_PIECES: usize = 2000;
+const MOST_WISHES: usize = 6;
 
 fn cut(s: &str, most: usize) -> String {
     s.trim().chars().take(most).collect()
@@ -205,10 +262,43 @@ pub fn read(text: &str, film: &Material) -> Result<Reply, Error> {
             None => reply.dropped.push(title),
         }
     }
-    if reply.say.is_empty() && reply.changes.is_empty() {
+    for w in raw.make.into_iter().take(MOST_WISHES) {
+        let title = if w.title.trim().is_empty() { cut(&w.words, 60) } else { cut(&w.title, 90) };
+        match wish(w, title.clone(), film.seconds) {
+            Some(wish) => reply.make.push(wish),
+            None => reply.dropped.push(title),
+        }
+    }
+    if reply.say.is_empty() && reply.changes.is_empty() && reply.make.is_empty() {
         return Err(bad("nothing in it"));
     }
     Ok(reply)
+}
+
+fn number(v: Option<f64>, usual: f64, low: f64, high: f64) -> f64 {
+    v.filter(|v| v.is_finite()).unwrap_or(usual).clamp(low, high)
+}
+
+fn wish(w: RawWish, title: String, film: f64) -> Option<Wish> {
+    let words = cut(&w.words, 2400);
+    if words.is_empty() {
+        return None;
+    }
+    let at = number(w.from, 0.0, 0.0, film.max(0.0));
+    let seconds = match w.kind {
+        // the service makes 5 or 10 seconds, nothing between
+        Making::Shot => {
+            if number(w.seconds, 5.0, 0.0, 60.0) > 7.0 {
+                10.0
+            } else {
+                5.0
+            }
+        }
+        Making::Music => number(w.seconds, film - at, 10.0, 360.0).ceil(),
+        Making::Sound => number(w.seconds, 5.0, 0.5, 30.0),
+        Making::Voice => 0.0,
+    };
+    Some(Wish { kind: w.kind, title, why: cut(&w.why, 300), words, at, seconds, db: number(w.amount, 0.0, -40.0, 6.0) })
 }
 
 fn range(from: Option<f64>, to: Option<f64>, film: f64) -> Option<Range> {
@@ -218,7 +308,6 @@ fn range(from: Option<f64>, to: Option<f64>, film: f64) -> Option<Range> {
 
 fn edit(c: RawChange, film: &Material) -> Option<Edit> {
     let find = |id: &Option<String>| -> Option<&Clip> { film.clips.iter().find(|x| Some(x.id.as_str()) == id.as_deref().map(str::trim)) };
-    let number = |v: Option<f64>, usual: f64, low: f64, high: f64| v.filter(|v| v.is_finite()).unwrap_or(usual).clamp(low, high);
     let at = || range(c.from, c.to, film.seconds);
     Some(match c.kind.as_str() {
         "angles" => {
