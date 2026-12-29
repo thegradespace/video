@@ -1,0 +1,23 @@
+[package]
+name = "filmcraft-assistant"
+description = "Gradespace Video assistant: turns what is said and seen in the clips, and a request in plain words, into a list of changes to a film, from Claude with the user's own key"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Nothing here reaches the network in a browser build: the client and the keychain are native only.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Anthropic's official client for the Claude API. Async, so `live` drives it on a small runtime.
+anthropic = "0.3"
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+# The macOS Keychain, Windows Credential Manager and the Secret Service behind one API.
+keyring = "4.2"
+keyring-core = "1"

@@ -40,7 +40,7 @@ fn mic_filter(start: i64, secs: f64, gain: f64, noise: f64, seed: u32) -> String
 }
 
 /// (camera A .mov, camera B .mov, recorder .wav), or None without ffmpeg.
-fn fixtures() -> Option<(PathBuf, PathBuf, PathBuf)> {
+pub(crate) fn fixtures() -> Option<(PathBuf, PathBuf, PathBuf)> {
     let ffmpeg = filmcraft_testkit::ffmpeg_or_skip("multicam fixtures")?;
     let dir = filmcraft_testkit::fixtures_dir("multicam");
     let cam = |name: &str, src: &str, start: i64, secs: f64, gain: f64, noise: f64, seed: u32, tc: &str| {
@@ -104,7 +104,7 @@ fn fixtures() -> Option<(PathBuf, PathBuf, PathBuf)> {
     Some((a, b, rec))
 }
 
-fn import(s: &mut Session, files: &[&Path]) -> Vec<ItemId> {
+pub(crate) fn import(s: &mut Session, files: &[&Path]) -> Vec<ItemId> {
     let paths: Vec<String> = files.iter().map(|p| p.to_string_lossy().into_owned()).collect();
     let r = s.execute("file.import", json!({"paths": paths})).unwrap();
     r["items"].as_array().unwrap().iter().map(|v| ItemId(v.as_u64().unwrap())).collect()

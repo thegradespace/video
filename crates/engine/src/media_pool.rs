@@ -149,6 +149,16 @@ fn file_name(path: &str) -> String {
 }
 
 impl MediaPool {
+    /// An empty pool that opens files the way this one does, for work on a copy of the project
+    /// whose new items may take ids this pool uses for something else.
+    pub fn apart(&self) -> Self {
+        Self {
+            openers: RwLock::new(self.openers.read().unwrap_or_else(PoisonError::into_inner).clone()),
+            stored: RwLock::new(self.stored.read().unwrap_or_else(PoisonError::into_inner).clone()),
+            ..Self::default()
+        }
+    }
+
     pub fn register_opener(&self, o: Opener) {
         self.openers.write().unwrap_or_else(PoisonError::into_inner).push(o);
     }
