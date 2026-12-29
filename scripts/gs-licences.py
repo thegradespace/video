@@ -20,6 +20,8 @@ MIT = """Permission is hereby granted, free of charge, to any person obtaining a
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."""
+# What the installers build with (scripts/gs-mac-app.sh, packaging/windows/package.ps1).
+FEATURES = "filmcraft/whisper"
 NAME = re.compile(r"^(un)?licen[cs]e|^copying|^copyright|^notice|^ofl", re.I)
 
 
@@ -40,7 +42,7 @@ def main() -> int:
     wanted, out = sys.argv[1].split(","), Path(sys.argv[2])
     target = sys.argv[3] if len(sys.argv) == 4 else "aarch64-apple-darwin"
     meta = json.loads(subprocess.run(
-        ["cargo", "metadata", "--format-version=1", "--locked", "--offline", "--filter-platform", target],
+        ["cargo", "metadata", "--format-version=1", "--locked", "--offline", "--filter-platform", target, "--features", FEATURES],
         cwd=ROOT, check=True, capture_output=True, text=True).stdout)
     packages = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
