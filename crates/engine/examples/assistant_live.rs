@@ -19,6 +19,7 @@ fn main() {
     let [models, model, out, requests, files @ ..] = args.as_slice() else { panic!("MODELS_DIR MODEL OUT_DIR REQUEST FILE…") };
     let ears = filmcraft_speech::load(std::path::Path::new(models), model).expect("speech model");
     let mut skill = std::env::var_os("GS_SKILL").map(|f| shelf::read(std::path::Path::new(&f)).expect("skill"));
+    let key = std::env::var_os("GS_LIVE_CLAUDE_KEY_FILE").and_then(|f| std::fs::read_to_string(f).ok()).map(Secret::new);
     let mut s = Session::default();
     s.execute("file.import", json!({"paths": files})).expect("import");
     let started = std::time::Instant::now();
@@ -33,8 +34,8 @@ fn main() {
         let p = prompt(&m, &turns, request, skill.take().as_ref());
         println!("{:.1}s looked. {:?}", started.elapsed().as_secs_f32(), study.lined_up());
         println!("{}\n{} words, {} stills, about ${:.2}", p.film, m.words(), m.stills.len(), m.dollars(&p));
-        let Some(key) = std::env::var_os("GS_LIVE_CLAUDE_KEY_FILE").and_then(|f| std::fs::read_to_string(f).ok()).map(Secret::new) else { return };
-        let reply = ask(&Live, Some(&key), &m, &p).unwrap_or_else(|e| panic!("ask: {e:?}"));
+        let Some(key) = &key else { return };
+        let reply = ask(&Live, Some(key), &m, &p).unwrap_or_else(|e| panic!("ask: {e:?}"));
         println!("{:.1}s answered: {}", started.elapsed().as_secs_f32(), reply.say);
         println!("to make {:?}\nexport {:?}\nquestions {:?}\ndropped {:?}", reply.make, reply.export, reply.questions, reply.dropped);
         let edits: Vec<_> = reply.changes.iter().map(|c| &c.edit).collect();

@@ -472,6 +472,32 @@ fn an_upright_film_keeps_the_person_and_the_titles() {
 }
 
 #[test]
+fn what_was_made_before_a_new_shape_fits_it() {
+    let (mut s, _) = talk("assistant-reshape");
+    let study = look(&s);
+    let zoom = Edit::Zoom { at: r(0.0, 9.0), percent: 130.0, x: 0.5, y: 0.5, slow: false };
+    let title = Edit::Title { text: "Hi".into(), at: r(0.0, 2.0), place: Place::Lower };
+    apply(&mut s, &study, &[Edit::Look { look: Look::Mono, percent: 100.0, at: None }, zoom, title]);
+    let size = |s: &Session| {
+        let q = s.active_sequence().unwrap();
+        let title = q.video_tracks.iter().flat_map(|t| &t.items).find(|i| i.name == "Hi").unwrap();
+        title.effect("graphic_text").unwrap().f64_at("size", Tick::ZERO)
+    };
+    let before = size(&s);
+    let study = look(&s);
+    apply(&mut s, &study, &[Edit::Shape { shape: Shape::Upright, keep: vec![] }]);
+    assert!((size(&s) - before).abs() < 0.5, "a short title is as large as it was: {} of {before}", size(&s));
+    let (w, h, p) = seen(&mut s, 5.0);
+    assert_eq!((w, h), (360, 640));
+    let coloured = |y: usize| p[y * w * 4..(y + 1) * w * 4].chunks(4).filter(|c| c[0].abs_diff(c[2]) > 12).count();
+    let rows: Vec<usize> = (0..h).filter(|y| coloured(*y) > 0).collect();
+    let bright = |p: &[u8]| p[480 * w * 4..].chunks(4).filter(|c| c[..3].iter().all(|v| *v > 250)).count();
+    let without = bright(&p);
+    assert!(bright(&seen(&mut s, 1.0).2) > without + 30, "the title shows low on the taller frame");
+    assert!(rows.is_empty(), "the look and the zoom reach every row: {:?} to {:?}", rows.first(), rows.last());
+}
+
+#[test]
 fn titles_and_captions_are_changed_and_not_doubled() {
     let (mut s, _) = talk("assistant-change");
     let study = look(&s);

@@ -164,8 +164,26 @@ fn scale_number(p: &mut Param, k: f64) {
     });
 }
 
+/// A title as [`Set`] placed it in the frame `was`, placed anew in the frame `now`.
+fn title_anew(i: &TrackItem, was: (f64, f64), now: (f64, f64)) -> Option<Set> {
+    let mut layers = i.effects.iter().filter(|e| is_layer(e));
+    let layer = layers.next().filter(|_| layers.next().is_none())?;
+    let (text, place) = title_of(i, was.1 as u32)?;
+    let old = Set::new(was, &text, place);
+    let at = layer.param("position")?.vec2_at(Tick::ZERO);
+    let same = |a: f64, b: f64| (a - b).abs() <= 1.0 + b.abs() * 0.02;
+    let ours = same(layer.f64_at("size", Tick::ZERO), old.size) && same(at.x, old.at.x) && same(at.y, old.at.y);
+    ours.then(|| Set::new(now, &text, place))
+}
+
 /// Fit the words and shapes of a graphic made for the frame `was` into the frame `now`.
 fn refit(i: &mut TrackItem, was: (f64, f64), now: (f64, f64)) {
+    if let Some(set) = title_anew(i, was, now) {
+        if let Some(layer) = i.effects.iter_mut().find(|e| e.effect == TEXT_LAYER) {
+            set.onto(layer);
+        }
+        return;
+    }
     let k = (now.0 / was.0).min(now.1 / was.1);
     // moving words keep together in the middle; a title keeps to its edge of the frame
     let block = i.name == WORDS;
@@ -254,6 +272,7 @@ impl Hands<'_> {
         if !seen.is_empty() {
             self.s.execute("clip.fillFrame", json!({"clips": seen.iter().map(|s| s.clip.0).collect::<Vec<_>>()}))?;
         }
+        self.layers_fill(w, h)?;
         let project = self.s.project.clone();
         self.s.edit_sequence("Fit to Shape", |q, _, _| {
             for i in q.video_tracks.iter_mut().flat_map(|t| &mut t.items) {
@@ -266,10 +285,11 @@ impl Hands<'_> {
                     }
                 } else if is_graphic(&project, i) {
                     refit(i, was, now);
-                } else if let Some(e) = i.effect_mut("transform") {
-                    for key in ["anchor", "position"] {
-                        if let Some(p) = e.param_mut(key) {
-                            scale_point(p, |x| Vec2::new(x.x * now.0 / was.0, x.y * now.1 / was.1));
+                } else if is_adjustment(&project, i) {
+                    let moved = |x: Vec2| Vec2::new(x.x * now.0 / was.0, x.y * now.1 / was.1);
+                    for (effect, key) in [("motion", "anchor"), ("motion", "position"), ("transform", "anchor"), ("transform", "position")] {
+                        if let Some(p) = i.effect_mut(effect).and_then(|e| e.param_mut(key)) {
+                            scale_point(p, moved);
                         }
                     }
                 }
@@ -278,6 +298,37 @@ impl Hands<'_> {
         })?;
         self.reshaped = true;
         Ok(())
+    }
+
+    /// Looks and zooms act inside a frame of their own: give it the new size, so that they reach
+    /// all of the picture. A layer another sequence also uses is left to it and a copy taken.
+    fn layers_fill(&mut self, w: u32, h: u32) -> Result<()> {
+        let open = self.s.state.active_sequence.ok_or(EngineError::NoSequence)?;
+        self.s.edit("Fit to Shape", |p, _| {
+            let used = |p: &Project, id: ItemId| -> Vec<ItemId> {
+                p.sequence(id).map(|q| q.video_tracks.iter().flat_map(|t| &t.items).map(|i| i.item).collect()).unwrap_or_default()
+            };
+            let mut mine = used(p, open);
+            mine.sort();
+            mine.dedup();
+            let theirs: Vec<ItemId> = p.items.keys().copied().filter(|k| *k != open).flat_map(|k| used(p, k)).collect();
+            for id in mine {
+                let Some(old) = p.item(id).cloned() else { continue };
+                let ItemKind::AdjustmentLayer { rate, duration, .. } = old.kind else { continue };
+                let kind = ItemKind::AdjustmentLayer { width: w, height: h, rate, duration };
+                if !theirs.contains(&id) {
+                    if let Some(item) = p.items.get_mut(&id) {
+                        item.kind = kind;
+                    }
+                    continue;
+                }
+                let copy = p.add_item(&old.name, old.label, kind, None);
+                if let Some(q) = p.sequence_mut(open) {
+                    q.video_tracks.iter_mut().flat_map(|t| &mut t.items).filter(|i| i.item == id).for_each(|i| i.item = copy);
+                }
+            }
+            Ok(())
+        })
     }
 
     /// An empty layer over the picture and under the titles, on the track `name`.
