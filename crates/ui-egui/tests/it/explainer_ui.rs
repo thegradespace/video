@@ -99,6 +99,7 @@ fn moon() -> Value {
         "say": "I follow one ball round a lamp, so you see why the moon looks thin.",
         "questions": [],
         "title": "Why the moon changes",
+        "shape": "square",
         "look": "Dark blue room, warm yellow lamp",
         "scenes": [
             scene("Why does the moon change shape?", "The moon over a town goes from round to thin"),
@@ -170,6 +171,7 @@ fn a_question_becomes_a_storyboard_and_then_a_film_of_its_own() {
     d.picture("board");
     let kept = story(&d.app().session).unwrap();
     assert_eq!(kept.board.scenes.len(), 3);
+    assert_eq!(kept.shape, filmcraft_assistant::explainer::Shape::Square, "the shape that was asked for");
     assert_eq!(kept.board.scenes[2].picture, filmcraft_assistant::explainer::Picture::Animated, "a website nobody named is not opened");
 
     // change the words, move a scene, and take the last one out
@@ -213,7 +215,7 @@ fn a_question_becomes_a_storyboard_and_then_a_film_of_its_own() {
     let app = d.app();
     let q = app.session.active_sequence().unwrap();
     assert_ne!(app.session.state.active_sequence, open);
-    assert_eq!((q.settings.width, q.settings.height, q.video_tracks[0].items.len()), (1920, 1080, 2));
+    assert_eq!((q.settings.width, q.settings.height, q.video_tracks[0].items.len()), (1080, 1080, 2));
     assert!(serde_json::to_string(&*app.session.project).unwrap().contains("It never does."));
     assert!(folder.path().join("Explainers/Why the moon changes").is_dir());
     d.picture("done");

@@ -30,9 +30,9 @@ fn request(app: &FilmcraftApp, text: &str) -> String {
 
 fn prompt(app: &FilmcraftApp, text: &str) -> filmcraft_assistant::Prompt {
     let story = engine::story(&app.session);
-    let (width, height) = story.as_ref().map(|s| s.shape).unwrap_or_default().size();
+    let shape = story.as_ref().map(|s| s.shape).unwrap_or_default();
     let board = story.as_ref().map(|s| &s.board).filter(|b| !b.scenes.is_empty());
-    script::board_prompt(board, &request(app, text), width, height)
+    script::board_prompt(board, &request(app, text), shape)
 }
 
 /// The first time, say what is sent and what it costs. After that, send it.
@@ -76,11 +76,11 @@ pub(super) fn send(app: &mut FilmcraftApp, ctx: &egui::Context) {
 pub(super) fn drafted(app: &mut FilmcraftApp, drafted: Drafted) {
     let Some(text) = app.ui.assistant.now.as_ref().map(|n| n.asked.clone()) else { return };
     let asked = request(app, &text);
-    let Drafted { say, questions, board } = drafted;
+    let Drafted { say, questions, board, shape } = drafted;
     match board {
         Some(board) => {
             app.ui.explainer.asked.clear();
-            explainer::drafted(app, board, &asked);
+            explainer::drafted(app, board, shape, &asked);
         }
         None => {
             let open: String = questions.iter().map(|q| format!("\n(You asked: {})", q.question)).collect();

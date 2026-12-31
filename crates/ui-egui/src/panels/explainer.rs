@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use filmcraft_assistant::explainer::{Board, Picture, Story};
+use filmcraft_assistant::explainer::{Board, Picture, Shape, Story};
 use filmcraft_engine::explainer as engine;
 use filmcraft_time::FrameRate;
 use serde_json::json;
@@ -146,11 +146,11 @@ pub(super) fn keep(app: &mut FilmcraftApp, story: &Story, merge: Option<String>)
 }
 
 /// A new storyboard from Claude.
-pub(super) fn drafted(app: &mut FilmcraftApp, board: Board, asked: &str) {
+pub(super) fn drafted(app: &mut FilmcraftApp, board: Board, shape: Option<Shape>, asked: &str) {
     let old = engine::story(&app.session).unwrap_or_default();
     // a film about something else starts with nothing allowed that was asked for the last one
     let asked = if old.board.scenes.is_empty() { asked.to_owned() } else { format!("{}\n{asked}", old.asked) };
-    keep(app, &Story { board, asked: last(&asked, 20_000), ..old }, None);
+    keep(app, &Story { board, shape: shape.unwrap_or(old.shape), asked: last(&asked, 20_000), ..old }, None);
     let d = &mut app.ui.explainer;
     d.open = None;
     d.message = None;

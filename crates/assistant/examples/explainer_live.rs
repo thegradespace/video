@@ -1,7 +1,7 @@
 //! Asks Claude for a storyboard and the pages of its first scenes, writes them to a folder and says how
 //! many tokens each took. Costs money.
 //! `GS_LIVE_CLAUDE_KEY_FILE=… explainer_live <folder> <how many scenes> <request>`
-use filmcraft_assistant::explainer::{Said, Size, page, timing};
+use filmcraft_assistant::explainer::{Said, Shape, Size, page, timing};
 use filmcraft_assistant::explainer::{board_prompt, read_board, read_scene, scene_prompt};
 use filmcraft_assistant::{Secret, live::Live};
 
@@ -12,7 +12,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let request = args.next().ok_or("request")?;
     let key = Secret::new(std::fs::read_to_string(std::env::var("GS_LIVE_CLAUDE_KEY_FILE")?)?);
     let start = std::time::Instant::now();
-    let (text, tokens) = Live.measured(&key, &board_prompt(None, &request, 1920, 1080), &[])?;
+    let (text, tokens) = Live.measured(&key, &board_prompt(None, &request, Shape::Wide), &[])?;
     let drafted = read_board(&text, &request)?;
     println!("storyboard: {:.0} s, {tokens} tokens: {} {:?}", start.elapsed().as_secs_f64(), drafted.say, drafted.questions);
     let Some(board) = drafted.board else { return Ok(()) };
