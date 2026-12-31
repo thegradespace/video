@@ -3518,6 +3518,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-video-toolbox",
  "objc2-web-kit",
+ "serde_json",
  "tempfile",
  "windows 0.62.2",
 ]
