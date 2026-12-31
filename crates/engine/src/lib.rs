@@ -22,6 +22,7 @@ pub mod demo;
 pub mod desk;
 pub mod doc_path;
 pub mod essential_sound;
+pub mod explainer;
 mod export_missing;
 pub mod export_tools;
 pub mod file_watch;
