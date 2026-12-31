@@ -38,8 +38,8 @@ const MOVE: f64 = 0.6;
 const RING: f64 = 0.35;
 const LETTER: f64 = 0.07;
 const REST: f64 = 0.45;
-/// The least a step needs when many have to fit.
-const STEP: f64 = 1.5;
+/// How long the page is shown after the last step, when there is room.
+const LAST: f64 = 1.2;
 
 /// How a thing on a page is found again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -68,6 +68,8 @@ pub struct Step {
     pub find: Find,
     /// When it should be done, in seconds of the film. Only for filming.
     pub at: f64,
+    /// It only closes something in the way, which may not come up again.
+    pub notice: bool,
 }
 
 /// Where a film goes and how long it is.
@@ -462,7 +464,7 @@ impl Site {
             }
             self.sleep(0.03).await;
         };
-        Ok(Shown::Film(path, hand.map_or(0, |h| h.missed)))
+        Ok(Shown::Film(path, hand.map_or(0, |h| h.missing())))
     }
 }
 
@@ -545,11 +547,12 @@ struct Hand {
 /// enough that the rest still fit in `total` seconds.
 fn starts(steps: &[Step], total: f64) -> Vec<f64> {
     let need = |s: &Step| match &s.what {
+        _ if s.notice => 0.0,
         Do::Scroll => SCROLL + REST,
-        Do::Press => STEP,
-        Do::Type { text, .. } => STEP + text.chars().count() as f64 * LETTER,
+        Do::Press => SCROLL + MOVE + RING + REST,
+        Do::Type { text, .. } => SCROLL + MOVE + RING + REST + 0.25 + text.chars().count() as f64 * LETTER,
     };
-    let mut latest = total - 0.3;
+    let mut latest = total - LAST;
     let mut out: Vec<f64> = steps
         .iter()
         .rev()
@@ -562,7 +565,7 @@ fn starts(steps: &[Step], total: f64) -> Vec<f64> {
     let mut after = 0.0_f64;
     for (start, s) in out.iter_mut().zip(steps) {
         *start = start.max(after);
-        after = *start + need(s).min(STEP);
+        after = *start + need(s);
     }
     out
 }
@@ -571,6 +574,12 @@ impl Hand {
     fn new(steps: Vec<Step>, total: f64, page: (f64, f64)) -> Self {
         let shown = steps.iter().any(|s| s.what != Do::Scroll);
         Self { starts: starts(&steps, total), steps, n: 0, phase: Phase::Wait(None), at: (page.0 * 0.62, page.1 * 0.72), shown, missed: 0 }
+    }
+
+    /// Steps that could not be done, or that the film was over before.
+    fn missing(&self) -> usize {
+        let under_way = usize::from(matches!(self.phase, Phase::Rest(_)));
+        self.missed + self.steps.len().saturating_sub(self.n + under_way)
     }
 
     fn next(&mut self) {
@@ -594,6 +603,7 @@ impl Hand {
                 match site.aim(&step.find).await {
                     Some(place) if (place.to - place.from).abs() > 2.0 => self.phase = Phase::Scroll(place, t),
                     Some(_) => self.phase = Phase::Arrive,
+                    None if step.notice => self.next(),
                     None if since.is_some_and(|s| t - s > 3.0) => {
                         self.missed += 1;
                         self.next();
@@ -670,18 +680,19 @@ mod tests {
     use super::*;
 
     fn press(at: f64) -> Step {
-        Step { what: Do::Press, find: Find::default(), at }
+        Step { what: Do::Press, find: Find::default(), at, notice: false }
     }
 
     #[test]
     fn steps_begin_in_time_and_leave_room_for_the_rest() {
         let s = starts(&[press(3.0), press(3.2), press(30.0)], 10.0);
+        let step = SCROLL + MOVE + RING + REST;
         assert!((s[0] - 2.05).abs() < 1e-9, "{s:?}");
-        assert!(s[1] >= s[0] + STEP && s[2] >= s[1] + STEP, "{s:?}");
-        assert!(s[2] + STEP <= 10.0, "{s:?}");
+        assert!(s[1] >= s[0] + step - 1e-9 && s[2] >= s[1] + step - 1e-9, "{s:?}");
+        assert!(s[2] + step + LAST <= 10.0 + 1e-9, "{s:?}");
         // more than fit still come one after another
         let s = starts(&[press(0.0), press(0.0), press(0.0)], 2.0);
-        assert_eq!(s, [0.0, STEP, 2.0 * STEP]);
+        assert_eq!(s, [0.0, step, 2.0 * step]);
     }
 
     #[test]

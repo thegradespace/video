@@ -50,7 +50,9 @@ if (!globalThis.__kit) {
     const fits = (el) => el && shown(el) && kind(el) === what.kind && label(el) === what.label;
     let el = null;
     try { el = document.querySelector(what.path); } catch { /* not a path any more */ }
-    return fits(el) ? el : all().find(fits) || null;
+    if (fits(el)) return el;
+    // a heading may write itself anew all the time, and nothing is pressed there
+    return all().find(fits) || (el && what.kind === "heading" && kind(el) === "heading" && shown(el) ? el : null);
   };
 
   // Pictures of a page leave out what the graphics chip is moving, so the film's clock moves the

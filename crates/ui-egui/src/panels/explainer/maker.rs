@@ -129,7 +129,8 @@ struct Take {
 pub struct Kept {
     takes: HashMap<String, Take>,
     pages: HashMap<String, String>,
-    films: HashMap<String, PathBuf>,
+    /// Each film and how many pictures it has.
+    films: HashMap<String, (PathBuf, u64)>,
     /// A picture from the later part of each film, to know it by.
     faces: HashMap<String, Seen>,
 }
@@ -154,7 +155,7 @@ struct Scene {
     take: Option<Take>,
     /// The page and what was the matter with it, when it is asked for again.
     wrong: Option<(String, Vec<String>)>,
-    film: Option<PathBuf>,
+    film: Option<(PathBuf, u64)>,
     seen: Option<Seen>,
 }
 
@@ -308,7 +309,7 @@ impl Maker {
         let mut maker =
             Self { plan, pages, scenes, drawing: None, tour: None, tours: 0, writing: 0, stop: Arc::default(), events, tell, ctx: ctx.clone(), kept };
         maker.kept.takes.retain(|_, t| t.file.as_ref().is_none_or(|f| f.exists()));
-        maker.kept.films.retain(|_, f| f.exists());
+        maker.kept.films.retain(|_, (f, _)| f.exists());
         maker.read()?;
         Ok(maker)
     }
@@ -478,11 +479,11 @@ impl Maker {
                     Err(e) => self.fail(n, e),
                 }
             }
-            Some(Wish::Done(path)) => {
+            Some(Wish::Done(path, frames)) => {
                 if let (Some((size, _)), Some(seen)) = (self.timed(n), tour.seen()) {
                     self.kept.faces.insert(self.page_key(n, size), seen);
                 }
-                self.drawn(n, Ok(Drawn::Film(path)));
+                self.finished(n, path, frames);
             }
             Some(Wish::Failed(e)) => self.fail(n, e),
         }
@@ -526,19 +527,36 @@ impl Maker {
         }
     }
 
+    fn finished(&mut self, n: usize, path: PathBuf, frames: u64) {
+        let Some((size, _)) = self.timed(n) else { return };
+        let key = self.page_key(n, size);
+        let seen = self.kept.faces.get(&key).cloned();
+        self.kept.films.insert(key, (path.clone(), frames));
+        if let Some(s) = self.scenes.get_mut(n) {
+            s.seen = seen.or(s.seen.take());
+            s.film = Some((path, frames));
+            s.at = At::Done;
+        }
+    }
+
+    /// The scene whose website is open, and what the person can choose there.
+    pub fn choices(&self) -> Option<(usize, Vec<&'static str>)> {
+        self.tour.as_ref().map(|(_, t)| (t.scene.n, t.choices().1))
+    }
+
+    /// The person's choice, made in the app instead of the website's window.
+    pub fn choose(&mut self, choice: usize) {
+        if let Some((id, mut tour)) = self.tour.take() {
+            let wish = tour.press(choice);
+            self.wished(id, tour, wish);
+        }
+    }
+
     fn drawn(&mut self, n: usize, outcome: Result<Drawn, String>) {
         let Some((size, _)) = self.timed(n) else { return };
         let key = self.page_key(n, size);
         match outcome {
-            Ok(Drawn::Film(path)) => {
-                let seen = self.kept.faces.get(&key).cloned();
-                self.kept.films.insert(key, path.clone());
-                if let Some(s) = self.scenes.get_mut(n) {
-                    s.seen = seen.or(s.seen.take());
-                    s.film = Some(path);
-                    s.at = At::Done;
-                }
-            }
+            Ok(Drawn::Film(path)) => self.finished(n, path, self.frames(size)),
             Ok(Drawn::Faults(faults)) => {
                 log::info!("explainer: scene {} is written again: {faults:?}", n + 1);
                 let page = self.kept.pages.remove(&key).unwrap_or_default();
@@ -620,12 +638,8 @@ impl Maker {
         let part = |(n, s): (usize, &Scene)| {
             let (size, _) = self.timed(n)?;
             let take = s.take.as_ref()?;
-            Some(Part {
-                film: s.film.clone()?,
-                frames: self.frames(size) as i64,
-                voice: take.file.clone().map(|f| (f, LEAD)),
-                lines: captions(&take.words, LEAD, size.seconds),
-            })
+            let (film, frames) = s.film.clone()?;
+            Some(Part { film, frames: frames as i64, voice: take.file.clone().map(|f| (f, LEAD)), lines: captions(&take.words, LEAD, size.seconds) })
         };
         let parts = self.scenes.iter().enumerate().map(part).collect::<Option<Vec<_>>>()?;
         let Plan { board, width, height, rate, .. } = &self.plan;

@@ -72,7 +72,7 @@ fn step(step: &Step, at: f64) -> web_visit::Step {
         Act::Scroll => Do::Scroll,
     };
     let thing = step.thing.clone();
-    web_visit::Step { what, find: Find { kind: thing.kind, label: thing.label, path: thing.path }, at }
+    web_visit::Step { what, find: Find { kind: thing.kind, label: thing.label, path: thing.path }, at, notice: step.notice }
 }
 
 fn reel(reel: Reel) -> web_visit::Reel {

@@ -284,6 +284,9 @@ fn a_website_is_found_through_first_and_then_filmed_with_the_words() {
     assert_eq!(filmed.len(), 2, "once more, as a step was missed: {log:?}");
     assert!(filmed[1].starts_with("film Plans@") && filmed[1].contains(" Prices@"));
     assert!(!log.iter().any(|l| l.contains("Buy")));
+    // a press and a scroll need 5.9 seconds, however short the words are
+    let frames = maker.film().unwrap().parts[0].frames;
+    assert!(frames >= 177, "{frames}");
     assert!(talk.asked.lock().unwrap()[2].contains("Not done: Buy now"));
 
     // it is kept, until the person wants it again
@@ -321,9 +324,11 @@ fn the_person_can_take_over_and_a_late_answer_changes_nothing() {
     window.borrow_mut().press = Some(0);
     polls(&mut maker, 5);
     assert!(maker.film().is_none(), "the person says whether it is good");
-    window.borrow_mut().press = Some(0);
-    polls(&mut maker, 5);
-    assert!(maker.film().is_some());
+    // the same choices are in the app, not only in the website's window
+    assert_eq!(maker.choices(), Some((0, vec!["Use it", "Record again"])));
+    maker.choose(0);
+    polls(&mut maker, 2);
+    assert!(maker.film().is_some() && maker.choices().is_none());
     assert_eq!(talk.asked.lock().unwrap().len(), 1);
 }
 

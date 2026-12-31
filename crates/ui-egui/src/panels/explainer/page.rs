@@ -22,6 +22,8 @@ enum Action {
     Make,
     Stop,
     Film,
+    /// What the person chose for the website being recorded.
+    Choose(usize),
 }
 
 struct Cx<'a> {
@@ -29,6 +31,8 @@ struct Cx<'a> {
     auto: &'a mut Registry,
     action: Option<Action>,
     making: bool,
+    /// The scene whose website is open, and what can be chosen there.
+    choices: Option<(usize, Vec<&'static str>)>,
 }
 
 impl Cx<'_> {
@@ -51,7 +55,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     faces(app, ui.ctx());
     let story = engine::story(&app.session);
     let at = app.ui.explainer.at();
-    let mut cx = Cx { t, auto: &mut app.auto, action: None, making: app.ui.explainer.making() };
+    let mut cx = Cx { t, auto: &mut app.auto, action: None, making: app.ui.explainer.making(), choices: None };
+    cx.choices = app.ui.explainer.maker.as_ref().and_then(|m| m.borrow().choices());
     let d = &mut app.ui.explainer;
     let body = rect.shrink2(vec2(PAD, 14.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body).id_salt("storyboard"));
@@ -77,6 +82,11 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         Some(Action::Keep(story, merge)) => super::keep(app, &story, merge),
         Some(Action::Make) => super::make(app, &ctx),
         Some(Action::Stop) => super::stop(app),
+        Some(Action::Choose(n)) => {
+            if let Some(maker) = &app.ui.explainer.maker {
+                maker.borrow_mut().choose(n);
+            }
+        }
         Some(Action::Film) => app.go_to_workspace(super::FILM),
         None => return,
     }
@@ -296,6 +306,15 @@ fn one(story: &Story, row: &Row<'_>, d: &mut ExplainerUi, ui: &mut egui::Ui, cx:
         });
         if let Some(at) = at {
             progress(at, ui, &t);
+        }
+        if let Some((_, choices)) = cx.choices.clone().filter(|(scene, _)| *scene == n) {
+            for (i, label) in choices.into_iter().enumerate() {
+                let r = ui.link(RichText::new(label).size(12.5).color(t.timecode));
+                cx.seen(ui, &format!("scene.{n}.choice.{i}"), &r, label);
+                if r.clicked() {
+                    cx.action = Some(Action::Choose(i));
+                }
+            }
         }
         if cx.making {
             return;

@@ -92,7 +92,8 @@ enum Stage {
 pub enum Wish {
     /// Ask Claude, and give the answer and this number to [`Tour::answered`].
     Ask(Prompt, Vec<Still>, u64),
-    Done(PathBuf),
+    /// The film, and how many pictures it has: a website may need longer than its words.
+    Done(PathBuf, u64),
     Failed(String),
 }
 
@@ -186,7 +187,10 @@ impl Tour {
     }
 
     fn film(&mut self) {
-        let times = script::times(&self.steps, &self.scene.said, self.scene.seconds);
+        let rate = self.scene.reel.rate;
+        let seconds = self.scene.seconds.max(script::needs(&self.steps));
+        self.scene.reel.frames = self.scene.reel.frames.max((seconds * rate.num as f64 / rate.den.max(1) as f64).ceil() as u64);
+        let times = script::times(&self.steps, &self.scene.said, seconds);
         self.visit.film(self.steps.iter().cloned().zip(times).collect(), self.reel());
         self.stage = Stage::Film(false);
     }
@@ -292,7 +296,7 @@ impl Tour {
                 None
             }
             Ok(Shown::Film(path, missed)) => match self.stage {
-                Stage::Film(false) if missed == 0 => Some(Wish::Done(path)),
+                Stage::Film(false) if missed == 0 => Some(self.done(path)),
                 Stage::Film(false) if !self.again => {
                     // a website is not always as quick: once more, before anyone is asked
                     self.again = true;
@@ -311,7 +315,11 @@ impl Tour {
         }
     }
 
-    fn press(&mut self, button: usize) -> Option<Wish> {
+    fn done(&self, path: PathBuf) -> Wish {
+        Wish::Done(path, self.scene.reel.frames)
+    }
+
+    pub fn press(&mut self, button: usize) -> Option<Wish> {
         match (self.stage.clone(), button) {
             (Stage::Look | Stage::Ask | Stage::Act | Stage::Film(false), _) | (Stage::SignIn, 1) => self.yours(None),
             (Stage::SignIn, _) => self.afresh(),
@@ -321,7 +329,7 @@ impl Tour {
             }
             (Stage::Yours(_), _) => self.afresh(),
             (Stage::Film(true), _) => self.yours(None),
-            (Stage::Check(path, _), 0) => return Some(Wish::Done(path)),
+            (Stage::Check(path, _), 0) => return Some(self.done(path)),
             (Stage::Check(path, _), _) => {
                 let _ = std::fs::remove_file(path);
                 self.yours(None);
@@ -338,10 +346,16 @@ impl Tour {
     }
 
     fn say(&mut self) {
+        let (text, buttons) = self.choices();
+        self.visit.strip(&text, &buttons);
+    }
+
+    /// What is going on, and what the person can choose; [`Tour::press`] takes the number of a choice.
+    pub fn choices(&self) -> (String, Vec<&'static str>) {
         let n = self.scene.n + 1;
         let seconds = self.scene.seconds;
         let by_hand = tl!("Do it myself");
-        let (text, buttons): (String, Vec<&str>) = match &self.stage {
+        match &self.stage {
             Stage::Look | Stage::Ask | Stage::Act => {
                 (tlf!("Claude is finding the way for scene {n}. It sees the pages it opens. Nothing is recorded yet.", n = n), vec![by_hand])
             }
@@ -375,7 +389,6 @@ impl Tour {
             Stage::Check(..) => {
                 (tl!("The website did not do everything while it was recorded. Use it, or do it yourself?").into(), vec![tl!("Use it"), by_hand])
             }
-        };
-        self.visit.strip(&text, &buttons);
+        }
     }
 }

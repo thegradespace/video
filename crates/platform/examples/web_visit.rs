@@ -50,7 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => Do::Type { text: words.into(), enter: kind == "search" },
         };
         let find = Find { kind: word("kind"), label: word("label"), path: word("path") };
-        let step = Step { what, find, at: seconds * (n as f64 + 0.5) / steps.len() as f64 };
+        let step = Step { what, find, at: seconds * (n as f64 + 0.5) / steps.len() as f64, notice: false };
         visit.act(step.clone());
         println!("  {:?}", wait()?);
         found.push(step);

@@ -449,6 +449,7 @@ impl Drop for Beat {
 
 impl Drop for WebPage {
     fn drop(&mut self) {
+        self.window.orderOut(None);
         self.window.setContentView(None);
         self.window.close();
     }

@@ -63,6 +63,8 @@ pub struct Step {
     pub thing: Thing,
     /// The words of the scene it goes with.
     pub said: String,
+    /// It closes a notice in the way, such as one on cookies. The website may remember, and not show it when filmed.
+    pub notice: bool,
 }
 
 impl Step {
@@ -98,7 +100,7 @@ const RULES: &str = "Rules:\n\
 - Give as few steps as the scene needs, only what `shows` asks for, and no more in all than the number given. Do not press things to look around.\n\
 - After a press that opens something, stop: you see the page again before you go on. Steps you give after it are not done.\n\
 - `said` is the few words of the scene, exactly as given, that are being said when the step happens. Steps go in the order of the words.\n\
-- Close a cookie notice or another box in the way first, with the choice that accepts the least. Leave `said` empty for it.\n\
+- Close a cookie notice or another box in the way first, with the choice that accepts the least. Set `notice` for that step and leave `said` empty.\n\
 - The app does not buy, pay, order, book, send, post, publish, delete, cancel, subscribe or sign up, in any language, and does not touch password, card or file fields. Never ask for it: show the page up to that point. Type only made-up examples, never a real person's details.\n\
 - Set `sign_in` when the page wants an account before it can be shown. The person then signs in by hand.\n\
 - Set `done` when the page now shows what the scene should end on. Set `stuck` to one short sentence for the person when it cannot be shown at all.";
@@ -111,7 +113,8 @@ pub(crate) fn schema() -> Value {
             "thing": {"type": "integer"},
             "text": {"type": "string"},
             "enter": {"type": "boolean"},
-            "said": {"type": "string"}
+            "said": {"type": "string"},
+            "notice": {"type": "boolean"}
         },
         "required": ["do", "thing", "said"],
         "additionalProperties": false
@@ -237,6 +240,8 @@ pub fn read_next(text: &str, sight: &Sight) -> Result<(Next, Vec<String>), Error
         #[serde(default)]
         enter: bool,
         said: String,
+        #[serde(default)]
+        notice: bool,
     }
     #[derive(Deserialize)]
     struct Raw {
@@ -261,7 +266,7 @@ pub fn read_next(text: &str, sight: &Sight) -> Result<(Next, Vec<String>), Error
             break;
         }
         let opens = act == Act::Press || matches!(act, Act::Type { enter: true, .. });
-        next.steps.push(Step { act, thing: thing.clone(), said: s.said });
+        next.steps.push(Step { act, thing: thing.clone(), said: s.said, notice: s.notice });
         if opens {
             break;
         }
@@ -281,6 +286,9 @@ pub fn times(steps: &[Step], said: &[Said], seconds: f64) -> Vec<f64> {
     let known: Vec<Option<f64>> = steps
         .iter()
         .map(|s| {
+            if s.notice {
+                return Some(before);
+            }
             // never earlier than the step before it
             let t = find(&s.said)?.max(before);
             before = t;
@@ -299,6 +307,18 @@ pub fn times(steps: &[Step], said: &[Said], seconds: f64) -> Vec<f64> {
         out.push(t);
     }
     out
+}
+
+/// How long a film of `steps` has to be at least, in seconds: time to scroll to each thing, point at it and use it,
+/// and to see where it ended.
+pub fn needs(steps: &[Step]) -> f64 {
+    let one = |s: &Step| match &s.act {
+        _ if s.notice => 0.0,
+        Act::Scroll => 1.3,
+        Act::Press => 2.4,
+        Act::Type { text, .. } => 2.7 + text.chars().count() as f64 * 0.07,
+    };
+    1.0 + steps.iter().map(one).sum::<f64>() + 1.2
 }
 
 /// Roughly what finding the way for one website scene costs in US dollars.
@@ -364,11 +384,13 @@ mod tests {
     #[test]
     fn steps_go_with_the_words() {
         let said: Vec<Said> = "Open the plans, then pick one.".split(' ').enumerate().map(|(i, w)| Said { t: i as f64, w: w.into() }).collect();
-        let step = |s: &str| Step { act: Act::Press, thing: thing("link", "x"), said: s.into() };
+        let step = |s: &str| Step { act: Act::Press, thing: thing("link", "x"), said: s.into(), notice: false };
         assert_eq!(times(&[step(""), step("the plans"), step("pick one"), step("")], &said, 10.0), [0.5, 1.0, 4.0, 7.0]);
+        assert_eq!(times(&[Step { notice: true, ..step("") }, step("")], &said, 10.0), [0.0, 5.0], "a notice goes first");
         // out of order, or not said at all
         assert_eq!(times(&[step("pick one"), step("the plans")], &said, 10.0), [4.0, 4.0]);
         assert_eq!(times(&[step("nowhere")], &said, 10.0), [5.0]);
+        assert!((needs(&[step(""), Step { act: Act::Scroll, ..step("") }]) - 5.9).abs() < 1e-9);
         assert!(dollars() > 0.02 && dollars() < 0.2, "{}", dollars());
     }
 }
