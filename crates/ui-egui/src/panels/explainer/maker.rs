@@ -21,6 +21,7 @@ use filmcraft_engine::explainer::{Explainer, Line, Part};
 use filmcraft_time::FrameRate;
 use filmcraft_tts::Spoken;
 
+use super::tour::{self, Reel, Site, Tour, Visit, Wish};
 use crate::panels::generate::Net;
 
 /// Scenes Claude is asked for at the same time.
@@ -62,6 +63,8 @@ pub struct Seen {
 /// Draws pages. The desktop app has one where the system can do it.
 pub trait Pages {
     fn draw(&self, order: Order) -> Result<Box<dyn Drawing>, String>;
+    /// Open a website in a window, for pictures of this size.
+    fn visit(&self, address: &str, width: u32, height: u32) -> Result<Box<dyn Visit>, String>;
 }
 
 /// A page being drawn. Dropping it stops the drawing.
@@ -140,6 +143,8 @@ pub enum At {
     Write(bool),
     /// Being drawn, 0 to 1; none while it waits its turn.
     Draw(Option<f32>),
+    /// A website is being recorded.
+    Site(Site),
     Done,
     Failed(String),
 }
@@ -156,6 +161,8 @@ struct Scene {
 enum Event {
     Voice(usize, Result<Take, String>),
     Page(usize, Result<String, String>),
+    /// The next steps on a website, for this visit and this time of asking.
+    Steps(u64, u64, Result<String, String>),
 }
 
 pub struct Maker {
@@ -163,6 +170,9 @@ pub struct Maker {
     pages: Rc<dyn Pages>,
     scenes: Vec<Scene>,
     drawing: Option<(usize, Box<dyn Drawing>)>,
+    /// The website being recorded, and which visit this is.
+    tour: Option<(u64, Tour)>,
+    tours: u64,
     writing: usize,
     stop: Arc<AtomicBool>,
     events: Receiver<Event>,
@@ -270,13 +280,33 @@ fn captions(words: &[Spoken], lead: f64, seconds: f64) -> Vec<Line> {
     lines
 }
 
+impl Kept {
+    /// Whether the website scene showing `address` with these words has a film.
+    pub fn has(&self, scene: &script::Scene) -> bool {
+        self.films.keys().any(|k| of(k, scene))
+    }
+
+    /// Record it again the next time.
+    pub fn forget(&mut self, scene: &script::Scene) {
+        self.films.retain(|k, _| !of(k, scene));
+        self.faces.retain(|k, _| !of(k, scene));
+    }
+}
+
+/// Whether `key` (see [`Maker::page_key`]) is of this website scene.
+fn of(key: &str, scene: &script::Scene) -> bool {
+    let Picture::Website { address } = &scene.picture else { return false };
+    key.starts_with(&format!("{address}\u{1f}{}\u{1f}{}\u{1f}", scene.words.trim(), scene.shows.trim()))
+}
+
 impl Maker {
     pub fn new(plan: Plan, pages: Rc<dyn Pages>, kept: Kept, ctx: &egui::Context) -> Result<Self, String> {
         std::fs::create_dir_all(&plan.folder).map_err(|e| format!("The folder for the scenes could not be made: {e}"))?;
         let (tell, events) = channel();
         let blank = |_: &script::Scene| Scene { at: At::Voice, take: None, wrong: None, film: None, seen: None };
         let scenes = plan.board.scenes.iter().map(blank).collect();
-        let mut maker = Self { plan, pages, scenes, drawing: None, writing: 0, stop: Arc::default(), events, tell, ctx: ctx.clone(), kept };
+        let mut maker =
+            Self { plan, pages, scenes, drawing: None, tour: None, tours: 0, writing: 0, stop: Arc::default(), events, tell, ctx: ctx.clone(), kept };
         maker.kept.takes.retain(|_, t| t.file.as_ref().is_none_or(|f| f.exists()));
         maker.kept.films.retain(|_, f| f.exists());
         maker.read()?;
@@ -326,7 +356,17 @@ impl Maker {
     fn page_key(&self, n: usize, size: Size) -> String {
         let board = &self.plan.board;
         let (words, shows) = board.scenes.get(n).map_or(("", ""), |s| (s.words.trim(), s.shows.trim()));
-        format!("{}\u{1f}{words}\u{1f}{shows}\u{1f}{}\u{1f}{}\u{1f}{:.2}", board.look, size.width, size.height, size.seconds)
+        // a website looks the way it does
+        let look = self.site(n).unwrap_or(&board.look);
+        format!("{look}\u{1f}{words}\u{1f}{shows}\u{1f}{}\u{1f}{}\u{1f}{:.2}", size.width, size.height, size.seconds)
+    }
+
+    /// The address of scene `n`, when it shows a website.
+    fn site(&self, n: usize) -> Option<&str> {
+        match self.plan.board.scenes.get(n).map(|s| &s.picture) {
+            Some(Picture::Website { address }) => Some(address),
+            _ => None,
+        }
     }
 
     fn fail(&mut self, n: usize, why: String) {
@@ -348,18 +388,17 @@ impl Maker {
         let Some(scene) = self.scenes.get_mut(n) else { return };
         scene.take = Some(take);
         scene.at = At::Write(false);
-        if matches!(self.plan.board.scenes.get(n), Some(script::Scene { picture: Picture::Website { .. }, .. })) {
-            self.fail(n, tl!("Record this website first.").into());
-            return;
-        }
         let Some((size, _)) = self.timed(n) else { return };
         let key = self.page_key(n, size);
         let film = self.kept.films.get(&key).cloned();
         let written = self.kept.pages.contains_key(&key);
         let seen = self.kept.faces.get(&key).cloned();
+        let site = self.site(n).is_some();
         if let Some(scene) = self.scenes.get_mut(n) {
             scene.at = if film.is_some() {
                 At::Done
+            } else if site {
+                At::Site(Site::Waiting)
             } else if written {
                 At::Draw(None)
             } else {
@@ -388,6 +427,64 @@ impl Maker {
                 }
             }
             Err(e) => self.fail(n, e),
+        }
+    }
+
+    /// Open the website of scene `n` to record it.
+    fn visit(&mut self, n: usize) {
+        let Some((size, said)) = self.timed(n) else { return };
+        let Some((_, address)) = self.site(n).and_then(script::website) else {
+            return self.fail(n, tl!("Give the address of the website, such as example.com.").into());
+        };
+        match self.pages.visit(&address, size.width, size.height) {
+            Ok(visit) => {
+                let reel = Reel { path: free(&self.plan.folder, &format!("Scene {}", n + 1), "mp4"), frames: self.frames(size), rate: self.plan.rate };
+                let scene = tour::Scene { board: self.plan.board.clone(), n, seconds: size.seconds, said, reel, claude: !self.plan.key.is_empty() };
+                self.tours += 1;
+                self.tour = Some((self.tours, Tour::new(scene, visit)));
+            }
+            Err(e) => self.fail(n, e),
+        }
+    }
+
+    /// Move the visit to a website on, or start the next.
+    fn tour(&mut self) {
+        let Some((id, mut tour)) = self.tour.take() else {
+            if let Some(n) = self.scenes.iter().position(|s| s.at == At::Site(Site::Waiting)) {
+                self.visit(n);
+            }
+            return;
+        };
+        let wish = tour.poll();
+        let n = tour.scene.n;
+        if let Some(s) = self.scenes.get_mut(n) {
+            s.at = At::Site(tour.at());
+            s.seen = tour.seen().or(s.seen.take());
+        }
+        self.wished(id, tour, wish);
+    }
+
+    fn wished(&mut self, id: u64, tour: Tour, wish: Option<Wish>) {
+        let n = tour.scene.n;
+        match wish {
+            None => self.tour = Some((id, tour)),
+            Some(Wish::Ask(prompt, stills, asked)) => {
+                let (talk, key) = (self.plan.talk.clone(), self.plan.key.clone());
+                let started = self.spawn("gradespace-website", move |tell, _| {
+                    tell(Event::Steps(id, asked, talk.send(&key, &prompt, &stills).map_err(|e| e.message().to_owned())));
+                });
+                match started {
+                    Ok(()) => self.tour = Some((id, tour)),
+                    Err(e) => self.fail(n, e),
+                }
+            }
+            Some(Wish::Done(path)) => {
+                if let (Some((size, _)), Some(seen)) = (self.timed(n), tour.seen()) {
+                    self.kept.faces.insert(self.page_key(n, size), seen);
+                }
+                self.drawn(n, Ok(Drawn::Film(path)));
+            }
+            Some(Wish::Failed(e)) => self.fail(n, e),
         }
     }
 
@@ -472,6 +569,12 @@ impl Maker {
                         s.at = At::Draw(None);
                     }
                 }
+                Event::Steps(id, asked, answer) => {
+                    if let Some((now, mut tour)) = self.tour.take() {
+                        let wish = if now == id { tour.answered(asked, answer) } else { None };
+                        self.wished(now, tour, wish);
+                    }
+                }
                 Event::Voice(n, Err(e)) => self.fail(n, e),
                 Event::Page(n, Err(e)) => {
                     self.writing = self.writing.saturating_sub(1);
@@ -498,6 +601,7 @@ impl Maker {
         {
             self.draw(n);
         }
+        self.tour();
         self.scenes.iter().all(|s| matches!(s.at, At::Done | At::Failed(_)))
     }
 

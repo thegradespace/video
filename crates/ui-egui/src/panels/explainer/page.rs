@@ -5,6 +5,7 @@ use egui::{Align, Color32, Frame, Rect, RichText, Sense, Stroke, StrokeKind, pos
 use filmcraft_assistant::explainer::{MAX_SCENES, Picture, Scene, Shape, Story};
 
 use super::maker::At;
+use super::tour::Site;
 use super::{ExplainerUi, engine};
 use crate::FilmcraftApp;
 use crate::automation::Registry;
@@ -305,6 +306,15 @@ fn one(story: &Story, row: &Row<'_>, d: &mut ExplainerUi, ui: &mut egui::Ui, cx:
         if r.clicked() {
             d.open = (!editing).then_some(n);
         }
+        if !editing && d.kept.has(scene) {
+            let r = ui.link(RichText::new(tl!("Record again")).size(12.5).color(t.timecode));
+            cx.seen(ui, &format!("scene.{n}.again"), &r, "Record again");
+            if r.clicked() {
+                d.kept.forget(scene);
+                d.faces.remove(&n);
+                d.say(true, tlf!("Scene {n} is recorded again when you make the video.", n = n + 1));
+            }
+        }
     });
 }
 
@@ -314,6 +324,10 @@ fn progress(at: &At, ui: &mut egui::Ui, t: &Tokens) {
         At::Write(false) | At::Draw(None) => tl!("Waiting its turn").to_owned(),
         At::Write(true) => tl!("Claude is writing it").to_owned(),
         At::Draw(Some(part)) => tlf!("Drawing, {part}%", part = (part * 100.0).round()),
+        At::Site(Site::Waiting) => tl!("Waiting its turn").to_owned(),
+        At::Site(Site::Finding) => tl!("Claude is finding the way").to_owned(),
+        At::Site(Site::Yours) => tl!("Your turn, in the website's window").to_owned(),
+        At::Site(Site::Filming(part)) => tlf!("Recording, {part}%", part = (part * 100.0).round()),
         At::Done => tl!("Done").to_owned(),
         At::Failed(why) => {
             message(ui, t, &(false, why.clone()));
@@ -321,12 +335,12 @@ fn progress(at: &At, ui: &mut egui::Ui, t: &Tokens) {
         }
     };
     ui.horizontal(|ui| {
-        if matches!(at, At::Write(true) | At::Draw(Some(_))) {
+        if matches!(at, At::Write(true) | At::Draw(Some(_)) | At::Site(Site::Finding | Site::Filming(_))) {
             ui.add(egui::Spinner::new().size(13.0));
         }
         note(ui, t, &text);
     });
-    if let At::Draw(Some(part)) = at {
+    if let At::Draw(Some(part)) | At::Site(Site::Filming(part)) = at {
         let r = ui.add(egui::ProgressBar::new(*part).desired_height(5.0).desired_width(150.0).fill(t.accent));
         crate::widgets::accessible_name(r, tl!("Drawing"));
     }

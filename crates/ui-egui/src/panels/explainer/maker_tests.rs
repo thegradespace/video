@@ -5,18 +5,29 @@ use std::time::{Duration, Instant};
 use filmcraft_assistant::explainer::Scene;
 use filmcraft_assistant::{Error, Prompt, Still};
 
+use super::super::tour::Shown;
 use super::*;
+use filmcraft_assistant::visit::Step;
 
 /// Answers for Claude with a page that names the scene it is for, and keeps what it was asked.
 #[derive(Default)]
 struct Writer {
     asked: Mutex<Vec<String>>,
     refuse: Mutex<Option<&'static str>>,
+    /// The next steps on a website, one answer a time.
+    ways: Mutex<Vec<serde_json::Value>>,
+    /// Held by a test that wants the next steps to come late.
+    late: Mutex<()>,
 }
 
 impl Transport for Writer {
-    fn send(&self, _: &Secret, prompt: &Prompt, _: &[Still]) -> Result<String, Error> {
+    fn send(&self, _: &Secret, prompt: &Prompt, stills: &[Still]) -> Result<String, Error> {
         self.asked.lock().unwrap().push(prompt.request.clone());
+        if prompt.form == filmcraft_assistant::Form::Visit {
+            assert_eq!(stills.len(), 1, "one picture of the page");
+            let _late = self.late.lock().unwrap();
+            return Ok(self.ways.lock().unwrap().remove(0).to_string());
+        }
         if self.refuse.lock().unwrap().is_some_and(|w| prompt.request.contains(w)) {
             return Err(Error::Refused);
         }
@@ -30,6 +41,7 @@ impl Transport for Writer {
 struct Easel {
     orders: Rc<RefCell<Vec<Order>>>,
     faulty: Option<&'static str>,
+    window: Option<Rc<RefCell<Shop>>>,
 }
 
 struct Stroke(Option<Result<Drawn, String>>, u32);
@@ -45,6 +57,85 @@ impl Pages for Easel {
         };
         self.orders.borrow_mut().push(order);
         Ok(Box::new(Stroke(Some(Ok(outcome)), 0)))
+    }
+    fn visit(&self, address: &str, _: u32, _: u32) -> Result<Box<dyn Visit>, String> {
+        let visit = self.window.clone().ok_or("no window")?;
+        visit.borrow_mut().log.push(format!("window {address}"));
+        visit.borrow_mut().page();
+        Ok(Box::new(Window(visit)))
+    }
+}
+
+/// A made-up website: what was done to it, what it answers next, and which button is pressed next.
+#[derive(Default)]
+struct Shop {
+    log: Vec<String>,
+    next: Option<Shown>,
+    press: Option<usize>,
+    strip: String,
+    /// Films that miss a step.
+    missing: usize,
+}
+
+struct Window(Rc<RefCell<Shop>>);
+
+impl Shop {
+    fn page(&mut self) {
+        let thing = |kind: &str, label: &str| serde_json::json!({"kind": kind, "label": label, "path": label, "seen": true});
+        let things = [thing("link", "Plans"), thing("heading", "Prices"), thing("button", "Buy now")];
+        let sight = serde_json::json!({"title": "Shop", "address": "https://shop.example", "things": things});
+        self.next = Some(Shown::Page(sight.to_string(), Seen { at: 0, width: 2, height: 2, rgba: Arc::new(vec![90; 16]) }));
+    }
+    fn film(&mut self, how: String, reel: &Reel) {
+        self.log.push(how);
+        std::fs::write(&reel.path, b"film").unwrap();
+        self.next = Some(Shown::Film(reel.path.clone(), usize::from(self.missing > 0)));
+        self.missing = self.missing.saturating_sub(1);
+    }
+}
+
+impl Visit for Window {
+    fn poll(&mut self) -> Option<Result<Shown, String>> {
+        self.0.borrow_mut().next.take().map(Ok)
+    }
+    fn open(&mut self) {
+        self.0.borrow_mut().log.push("open".into());
+        self.0.borrow_mut().page();
+    }
+    fn look(&mut self) {
+        self.0.borrow_mut().page();
+    }
+    fn act(&mut self, step: &Step) {
+        let mut shop = self.0.borrow_mut();
+        shop.log.push(format!("{:?} {}", step.act, step.thing.label));
+        shop.next = Some(Shown::Acted(true));
+    }
+    fn hands(&mut self, theirs: bool) {
+        let mut shop = self.0.borrow_mut();
+        shop.next = None;
+        shop.log.push(if theirs { "theirs" } else { "ours" }.into());
+    }
+    fn film(&mut self, steps: Vec<(Step, f64)>, reel: Reel) {
+        let steps: Vec<String> = steps.iter().map(|(s, t)| format!("{}@{t:.1}", s.thing.label)).collect();
+        self.0.borrow_mut().film(format!("film {}", steps.join(" ")), &reel);
+    }
+    fn film_hands(&mut self, reel: Reel) {
+        self.0.borrow_mut().film("film by hand".into(), &reel);
+    }
+    fn counting(&self) -> u32 {
+        0
+    }
+    fn part(&self) -> f32 {
+        0.5
+    }
+    fn seen(&self) -> Option<Seen> {
+        None
+    }
+    fn strip(&mut self, text: &str, _: &[&str]) {
+        self.0.borrow_mut().strip = text.into();
+    }
+    fn pressed(&mut self) -> Option<usize> {
+        self.0.borrow_mut().press.take()
     }
 }
 
@@ -166,4 +257,81 @@ fn a_long_sentence_is_cut_into_even_captions() {
     let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
     assert_eq!(texts, ["The side that faces the lamp is always", "bright, whichever way you hold the ball.", "Yes."]);
     assert!(lines.windows(2).all(|w| w[0].to <= w[1].from) && lines.iter().all(|l| l.to <= 7.0 && l.from < l.to));
+}
+
+fn shop(address: &str) -> Board {
+    let shows =
+        Scene { picture: Picture::Website { address: address.into() }, words: "Open the plans, then look at prices.".into(), shows: "Press Plans".into() };
+    Board { title: "Shop".into(), look: String::new(), scenes: vec![shows] }
+}
+
+fn way(steps: &[(&str, i32, &str)], done: bool) -> serde_json::Value {
+    let steps: Vec<_> = steps.iter().map(|(act, n, said)| serde_json::json!({"do": act, "thing": n, "said": said})).collect();
+    serde_json::json!({"steps": steps, "done": done, "sign_in": false, "stuck": ""})
+}
+
+#[test]
+fn a_website_is_found_through_first_and_then_filmed_with_the_words() {
+    let (folder, talk, window) = (tempfile::tempdir().unwrap(), Arc::new(Writer::default()), Rc::new(RefCell::new(Shop { missing: 1, ..Shop::default() })));
+    // it asks for something the app does not do: that is left out and it is told so
+    *talk.ways.lock().unwrap() = vec![way(&[("press", 0, "plans")], false), way(&[("press", 2, "")], true), way(&[("scroll", 1, "prices")], true)];
+    let easel = Easel { window: Some(window.clone()), ..Easel::default() };
+    let mut maker = make(shop("shop.example"), &talk, easel, folder.path(), Kept::default());
+    assert!(maker.film().is_some(), "{maker:?}");
+    let log = window.borrow().log.clone();
+    assert_eq!(log[..3], ["window https://shop.example", "Press Plans", "Scroll Prices"]);
+    let filmed: Vec<&String> = log.iter().filter(|l| l.starts_with("film ")).collect();
+    assert_eq!(filmed.len(), 2, "once more, as a step was missed: {log:?}");
+    assert!(filmed[1].starts_with("film Plans@") && filmed[1].contains(" Prices@"));
+    assert!(!log.iter().any(|l| l.contains("Buy")));
+    assert!(talk.asked.lock().unwrap()[2].contains("Not done: Buy now"));
+
+    // it is kept, until the person wants it again
+    let board = shop("shop.example");
+    assert!(maker.kept.has(&board.scenes[0]));
+    maker.kept.forget(&board.scenes[0]);
+    assert!(!maker.kept.has(&board.scenes[0]) && !maker.kept.takes.is_empty(), "the voice stays");
+}
+
+#[test]
+fn the_person_can_take_over_and_a_late_answer_changes_nothing() {
+    let (folder, talk, window) = (tempfile::tempdir().unwrap(), Arc::new(Writer::default()), Rc::new(RefCell::new(Shop::default())));
+    *talk.ways.lock().unwrap() = vec![way(&[("press", 0, "")], true)];
+    let easel = Easel { window: Some(window.clone()), ..Easel::default() };
+    let mut plan = plan(shop("shop.example"), &talk, folder.path());
+    plan.voice = Voice::None;
+    let mut maker = Maker::new(plan, Rc::new(easel), Kept::default(), &egui::Context::default()).unwrap();
+    let polls = |maker: &mut Maker, n: usize| {
+        for _ in 0..n {
+            maker.poll();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let late = talk.late.lock().unwrap();
+    while talk.asked.lock().unwrap().is_empty() {
+        polls(&mut maker, 1);
+    }
+    window.borrow_mut().press = Some(0);
+    polls(&mut maker, 2);
+    drop(late);
+    polls(&mut maker, 20);
+    assert_eq!(maker.scenes().next(), Some(&At::Site(Site::Yours)));
+    assert!(window.borrow().log.contains(&"theirs".to_owned()) && !window.borrow().log.iter().any(|l| l.starts_with("Press")));
+    assert!(window.borrow().strip.contains("press Record"), "{}", window.borrow().strip);
+    window.borrow_mut().press = Some(0);
+    polls(&mut maker, 5);
+    assert!(maker.film().is_none(), "the person says whether it is good");
+    window.borrow_mut().press = Some(0);
+    polls(&mut maker, 5);
+    assert!(maker.film().is_some());
+    assert_eq!(talk.asked.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_scene_without_a_real_address_says_so() {
+    let (folder, talk) = (tempfile::tempdir().unwrap(), Arc::new(Writer::default()));
+    for address in ["", "https://good.example:x@evil.example", "file:///etc"] {
+        let maker = make(shop(address), &talk, Easel { window: Some(Rc::default()), ..Easel::default() }, folder.path(), Kept::default());
+        assert!(matches!(maker.scenes().next(), Some(At::Failed(why)) if why.contains("address")), "{address}");
+    }
 }

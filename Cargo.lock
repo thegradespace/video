@@ -3074,6 +3074,7 @@ dependencies = [
  "craft-update",
  "eframe",
  "egui",
+ "filmcraft-assistant",
  "filmcraft-engine",
  "filmcraft-export",
  "filmcraft-format",

@@ -63,6 +63,9 @@ impl Pages for Easel {
     fn draw(&self, order: Order) -> Result<Box<dyn Drawing>, String> {
         Ok(Box::new(Stroke(Some(order), 0)))
     }
+    fn visit(&self, _: &str, _: u32, _: u32) -> Result<Box<dyn filmcraft_ui_egui::panels::explainer::tour::Visit>, String> {
+        Err("no window".into())
+    }
 }
 
 impl Drawing for Stroke {

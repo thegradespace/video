@@ -22,6 +22,7 @@ use crate::FilmcraftApp;
 
 pub mod maker;
 mod page;
+pub mod tour;
 
 use maker::{At, Kept, Maker, Plan, Voice};
 pub use page::show;
@@ -265,8 +266,9 @@ pub(super) struct Summary {
     pub animated: usize,
     pub websites: usize,
     pub seconds: f64,
-    /// About what Claude costs for it.
+    /// About what Claude costs for the animated scenes, and for finding the way through the websites.
     pub dollars: f64,
+    pub website_dollars: f64,
     pub making: bool,
     pub again: bool,
 }
@@ -281,6 +283,7 @@ pub(super) fn summary(app: &FilmcraftApp) -> Option<Summary> {
         websites,
         seconds: board.seconds(),
         dollars: board.dollars(),
+        website_dollars: board.website_dollars(),
         making: d.making(),
         again: !d.left.is_empty(),
     })

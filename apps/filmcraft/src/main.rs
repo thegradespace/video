@@ -617,7 +617,7 @@ fn app_creator(
         app.integrated_titlebar = cfg!(target_os = "macos");
         #[cfg(target_os = "macos")]
         {
-            app.hooks.pages = Some(std::rc::Rc::new(pages::WebPages));
+            app.hooks.pages = Some(std::rc::Rc::new(pages::WebPages::new()));
         }
         if let Some(rs) = cc.wgpu_render_state.clone()
             && std::env::var_os("FILMCRAFT_CPU_COMPOSITE").is_none()

@@ -26,6 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.01));
     };
+    visit.strip("Claude is finding the way for scene 3. You can watch.", &["Do it myself"]);
     let mut found = Vec::new();
     let seconds = number(1, 8.0);
     let mut sight = wait()?;

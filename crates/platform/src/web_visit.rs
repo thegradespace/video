@@ -98,6 +98,8 @@ struct Site {
     size: (usize, usize),
     part: Cell<f32>,
     small: RefCell<Option<Small>>,
+    /// Seconds until the person's film starts.
+    count: Cell<u32>,
     /// The visit, to be moved on as soon as the page answers.
     visit: RefCell<Weak<Inner>>,
 }
@@ -132,7 +134,15 @@ impl WebVisit {
     pub fn new(address: &str, width: u32, height: u32, cookies: &Cookies) -> Result<Self, String> {
         let size = (width as usize, height as usize);
         let page = WebPage::on_screen(size.0, size.1, address, cookies).ok_or("a website can only be opened by the app itself")?;
-        let site = Site { page, address: address.to_owned(), size, part: Cell::new(0.0), small: RefCell::new(None), visit: RefCell::new(Weak::new()) };
+        let site = Site {
+            page,
+            address: address.to_owned(),
+            size,
+            part: Cell::new(0.0),
+            small: RefCell::new(None),
+            count: Cell::new(0),
+            visit: RefCell::new(Weak::new()),
+        };
         let inner = Rc::new(Inner { site: Rc::new(site), work: RefCell::new(None), outcome: RefCell::new(None) });
         *inner.site.visit.borrow_mut() = Rc::downgrade(&inner);
         let to = Rc::downgrade(&inner);
@@ -142,11 +152,31 @@ impl WebVisit {
             }
         });
         let visit = Self { inner, _beat: beat };
-        visit.start(|site| async move {
+        visit.open();
+        Ok(visit)
+    }
+
+    /// Open the website afresh and see what is on it. Answers [`Shown::Page`]; a new visit does it by itself.
+    pub fn open(&self) {
+        self.start(|site| async move {
             site.open().await?;
             site.look().await
         });
-        Ok(visit)
+    }
+
+    /// What the strip above the website says, and its buttons.
+    pub fn strip(&self, text: &str, buttons: &[&str]) {
+        self.inner.site.page.strip(text, buttons);
+    }
+
+    /// Which button was pressed, once.
+    pub fn pressed(&self) -> Option<usize> {
+        self.inner.site.page.pressed()
+    }
+
+    /// Seconds until the person's film starts; 0 once it runs.
+    pub fn counting(&self) -> u32 {
+        self.inner.site.count.get()
     }
 
     fn start<F: Future<Output = Outcome> + 'static>(&self, work: impl FnOnce(Rc<Site>) -> F) {
@@ -155,7 +185,7 @@ impl WebVisit {
         *self.inner.work.borrow_mut() = Some(Box::pin(work(self.inner.site.clone())));
     }
 
-    /// See what is on the page. Answers [`Shown::Page`], as opening it does by itself.
+    /// See what is on the page now. Answers [`Shown::Page`].
     pub fn look(&self) {
         self.start(|site| async move { site.look().await });
     }
@@ -171,7 +201,6 @@ impl WebVisit {
         self.inner.outcome.borrow_mut().take();
         let site = &self.inner.site;
         site.page.hands(theirs, &site.address);
-        site.page.title(&site.address);
     }
 
     /// Open the website afresh and film `steps`. Answers [`Shown::Film`].
@@ -190,9 +219,10 @@ impl WebVisit {
         self.hands(true);
         self.start(|site| async move {
             for left in (1..=3).rev() {
-                site.page.title(&format!("Recording starts in {left}"));
+                site.count.set(left);
                 site.sleep(1.0).await;
             }
+            site.count.set(0);
             site.record(None, &reel).await
         });
     }
@@ -305,7 +335,6 @@ impl Site {
 
     async fn open(&self) -> Result<(), String> {
         self.page.hands(false, &self.address);
-        self.page.title(&self.address);
         if !self.page.open(&self.address) {
             return Err("That is not the address of a website.".into());
         }
@@ -383,7 +412,7 @@ impl Site {
         let to = writer(film, &waiting, &written)?;
         let failed = || written.lock().unwrap_or_else(PoisonError::into_inner).take();
         let mut clock = Clock::new();
-        let (mut sent, mut kept, mut left, mut loading) = (0_u64, 0_u64, 0, Loading::No);
+        let (mut sent, mut kept, mut loading) = (0_u64, 0_u64, Loading::No);
         while sent < reel.frames {
             let t = clock.now();
             let due = ((t * rate).floor() as u64 + 1).min(reel.frames).saturating_sub(sent);
@@ -410,13 +439,6 @@ impl Site {
             let _ = to.send(Sent::Picture(picture, due));
             sent += due;
             self.part.set(sent as f32 / reel.frames.max(1) as f32);
-            if hand.is_none() {
-                let seconds = ((reel.frames - sent) as f64 / rate).ceil() as u64;
-                if seconds != left {
-                    left = seconds;
-                    self.page.title(&format!("Recording, {left} seconds left"));
-                }
-            }
             loading = loading.next(self.page.loading(), t);
             if loading == Loading::Long || waiting.load(Ordering::Relaxed) >= MOST_WAITING {
                 clock.stop();
@@ -434,7 +456,6 @@ impl Site {
             }
         }
         let _ = to.send(Sent::End);
-        self.page.title(&self.address);
         let path = loop {
             if let Some(written) = failed() {
                 break written.map_err(|e| format!("The film could not be saved: {e}"))?;

@@ -17,6 +17,7 @@ pub mod live;
 mod prompt;
 mod reply;
 pub mod sounds;
+pub mod visit;
 
 pub use prompt::{Form, Prompt, prompt};
 pub use reply::{Change, Edge, Edit, Lane, Making, Place, Question, Range, Reply, Shot, Wish, read, schema};

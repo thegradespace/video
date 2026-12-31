@@ -181,7 +181,10 @@ pub(super) fn card(
         }
         if s.websites > 0 {
             let what = if s.websites == 1 { tl!("1 website scene").to_owned() } else { tlf!("{n} website scenes", n = s.websites) };
-            line(ui, t, Icon::Globe, &what, tl!("Recorded on your Mac"), tl!("Free"));
+            let about =
+                tl!("Recorded on your Mac, in a window you can watch. Claude finds the way and is sent pictures of the pages. Or do it yourself, for free.");
+            let cost = tlf!("About ${cost}", cost = format!("{:.2}", s.website_dollars.max(0.01)));
+            line(ui, t, Icon::Globe, &what, about, &cost);
         }
         let (about, cost) = match &e.reader {
             None => (tl!("Choose who reads the words"), String::new()),

@@ -67,6 +67,11 @@ impl Board {
         let drawn = self.scenes.iter().enumerate().filter(|(_, s)| s.picture == Picture::Animated);
         drawn.filter_map(|(n, _)| scene_prompt(self, n, size, None)).map(|p| p.dollars(SCENE_TOKENS)).sum()
     }
+
+    /// Roughly what finding the way through its websites costs in US dollars.
+    pub fn website_dollars(&self) -> f64 {
+        self.scenes.iter().filter(|s| s.picture != Picture::Animated).count() as f64 * crate::visit::dollars()
+    }
 }
 
 /// The shape of the film.
@@ -276,14 +281,18 @@ struct RawBoard {
 }
 
 /// The website of an address, without `www.`; also takes one written without `https://`.
-fn website(address: &str) -> Option<(String, String)> {
+pub fn website(address: &str) -> Option<(String, String)> {
     let address = address.trim();
     let rest = address.strip_prefix("https://").or_else(|| address.strip_prefix("http://")).unwrap_or(address);
-    let host = rest.split(['/', '?', '#']).next()?.to_ascii_lowercase();
-    let fine =
-        host.contains('.') && !host.starts_with('.') && !host.ends_with('.') && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
+    let place = rest.split(['/', '?', '#', '\\']).next()?.to_ascii_lowercase();
+    let (host, port) = place.split_once(':').unwrap_or((&place, ""));
+    let fine = port.chars().all(|c| c.is_ascii_digit())
+        && host.contains('.')
+        && !host.starts_with('.')
+        && !host.ends_with('.')
+        && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'));
     let full = if address.starts_with("http") { address.to_owned() } else { format!("https://{address}") };
-    fine.then(|| (host.strip_prefix("www.").unwrap_or(&host).to_owned(), full))
+    fine.then(|| (host.strip_prefix("www.").unwrap_or(host).to_owned(), full))
 }
 
 /// Whether `text` names the website `host` itself, not only an address that ends or starts like it.

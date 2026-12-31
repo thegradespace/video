@@ -17,8 +17,8 @@ use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSBackingStoreType, NSFloatingWindowLevel, NSImage, NSWindow, NSWindowStyleMask};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{NSBackingStoreType, NSButton, NSFloatingWindowLevel, NSFont, NSImage, NSTextField, NSView, NSWindow, NSWindowStyleMask};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceSRGB};
 use objc2_foundation::{NSError, NSNumber, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL, NSURLRequest};
@@ -29,6 +29,9 @@ use objc2_web_kit::{
 
 /// How high the page of a website is, in points.
 const SITE_HEIGHT: f64 = 720.0;
+/// How high the strip above it is, and how many buttons it can have.
+const STRIP: f64 = 52.0;
+const STRIP_BUTTONS: usize = 3;
 
 /// One picture of a page: rows from the top, four bytes a pixel (red, green, blue, unused).
 #[derive(Clone, PartialEq, Eq)]
@@ -88,6 +91,8 @@ struct Limits {
     refused: RefCell<Option<String>>,
     /// Whether forms that send something may be sent: only by the person.
     sends: Cell<bool>,
+    /// The button of the strip that was pressed, until someone asks.
+    pressed: Cell<Option<usize>>,
 }
 
 define_class!(
@@ -100,6 +105,14 @@ define_class!(
 
     // SAFETY: the protocol asks for nothing but its methods.
     unsafe impl NSObjectProtocol for Guard {}
+
+    impl Guard {
+        // SAFETY: the signature of an action.
+        #[unsafe(method(stripPressed:))]
+        fn strip_pressed(&self, button: &NSButton) {
+            self.ivars().pressed.set(usize::try_from(button.tag()).ok());
+        }
+    }
 
     // SAFETY: the method has the signature the protocol gives it.
     unsafe impl WKNavigationDelegate for Guard {
@@ -151,12 +164,72 @@ struct Looks<'a> {
     title: Option<&'a str>,
 }
 
+/// The strip above a website: what is going on, and what the person can do about it.
+#[derive(Debug)]
+struct Strip {
+    text: Retained<NSTextField>,
+    buttons: Vec<Retained<NSButton>>,
+    width: f64,
+}
+
+impl Strip {
+    fn new(main: MainThreadMarker, within: &NSView, width: f64, bottom: f64, target: &Guard) -> Self {
+        let text = NSTextField::wrappingLabelWithString(&NSString::from_str(""), main);
+        text.setFont(Some(&NSFont::systemFontOfSize(13.0)));
+        text.setFrame(CGRect::new(CGPoint::new(14.0, bottom), CGSize::new(width - 28.0, STRIP)));
+        within.addSubview(&text);
+        let buttons = (0..STRIP_BUTTONS)
+            .map(|n| {
+                // SAFETY: `stripPressed:` is an action of `target`, which lives as long as the window's page.
+                let b = unsafe { NSButton::buttonWithTitle_target_action(&NSString::from_str(""), Some(target), Some(sel!(stripPressed:)), main) };
+                b.setTag(n as isize);
+                b.setHidden(true);
+                within.addSubview(&b);
+                b
+            })
+            .collect();
+        Self { text, buttons, width }
+    }
+
+    fn show(&self, text: &str, buttons: &[&str]) {
+        let now = self.text.stringValue().to_string();
+        let same = self.buttons.iter().enumerate().all(|(n, b)| match buttons.get(n) {
+            Some(title) => !b.isHidden() && b.title().to_string() == *title,
+            None => b.isHidden(),
+        });
+        if now == text && same {
+            return;
+        }
+        let bottom = self.text.frame().origin.y;
+        let mut right = self.width - 10.0;
+        // the first is the one most people want: on the right, and Return presses it
+        for (n, b) in self.buttons.iter().enumerate() {
+            let title = buttons.get(n);
+            b.setHidden(title.is_none());
+            b.setKeyEquivalent(&NSString::from_str(if n == 0 && buttons.len() > 1 { "\r" } else { "" }));
+            if let Some(title) = title {
+                b.setTitle(&NSString::from_str(title));
+                b.sizeToFit();
+                let size = b.frame().size;
+                right -= size.width;
+                b.setFrameOrigin(CGPoint::new(right, bottom + (STRIP - size.height) / 2.0));
+                right -= 6.0;
+            }
+        }
+        self.text.setStringValue(&NSString::from_str(text));
+        let room = (right - 24.0).max(80.0);
+        let high = self.text.cell().map_or(STRIP, |c| c.cellSizeForBounds(CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(room, STRIP))).height).min(STRIP);
+        self.text.setFrame(CGRect::new(CGPoint::new(14.0, bottom), CGSize::new(room, (STRIP + high) / 2.0)));
+    }
+}
+
 /// A page in a window of its own.
 #[derive(Debug)]
 pub struct WebPage {
     window: Retained<NSWindow>,
     view: Retained<WKWebView>,
     guard: Retained<Guard>,
+    strip: Option<Strip>,
     /// Where scripts run that the page cannot see. WebKit forgets the world, and what they left in it, unless it is held.
     apart: Retained<WKContentWorld>,
     size: (usize, usize),
@@ -179,7 +252,8 @@ impl WebPage {
 
     fn make(looks: &Looks<'_>) -> Option<Self> {
         let main = MainThreadMarker::new()?;
-        let frame = CGRect::new(CGPoint::new(-8_000.0, -8_000.0), looks.inside);
+        let strip = if looks.title.is_some() { STRIP } else { 0.0 };
+        let frame = CGRect::new(CGPoint::new(-8_000.0, -8_000.0), CGSize::new(looks.inside.width, looks.inside.height + strip));
         let style = if looks.title.is_some() { NSWindowStyleMask::Titled | NSWindowStyleMask::Closable } else { NSWindowStyleMask::Borderless };
         // SAFETY: plain construction on the main thread, which `main` proves.
         let (window, view) = unsafe {
@@ -192,27 +266,37 @@ impl WebPage {
                 // websites know the engine by Safari's name, and send a plain page to one they do not know
                 setup.setApplicationNameForUserAgent(Some(&NSString::from_str("Version/18.0 Safari/605.1.15")));
             }
-            let inside = CGRect::new(CGPoint::new(0.0, 0.0), frame.size);
+            let inside = CGRect::new(CGPoint::new(0.0, 0.0), looks.inside);
             let view = WKWebView::initWithFrame_configuration(WKWebView::alloc(main), inside, &setup);
             (window, view)
         };
-        let guard = Guard::alloc(main).set_ivars(Limits { reach: RefCell::new(Reach::Nowhere), refused: RefCell::new(None), sends: Cell::new(false) });
+        let guard = Guard::alloc(main).set_ivars(Limits {
+            reach: RefCell::new(Reach::Nowhere),
+            refused: RefCell::new(None),
+            sends: Cell::new(false),
+            pressed: Cell::new(None),
+        });
         // SAFETY: `NSObject`'s own initialiser. The view keeps a weak reference, and `guard` lives as long as the view.
         let guard: Retained<Guard> = unsafe { msg_send![super(guard), init] };
         // SAFETY: as above.
         unsafe { view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*guard))) };
-        window.setContentView(Some(&view));
+        let mut strip = None;
         if let Some(title) = looks.title {
+            let all = NSView::initWithFrame(NSView::alloc(main), CGRect::new(CGPoint::new(0.0, 0.0), frame.size));
+            all.addSubview(&view);
+            strip = Some(Strip::new(main, &all, looks.inside.width, looks.inside.height, &guard));
+            window.setContentView(Some(&all));
             window.setTitle(&NSString::from_str(title));
             window.setLevel(NSFloatingWindowLevel);
             window.center();
             window.orderFrontRegardless();
         } else {
+            window.setContentView(Some(&view));
             window.orderBack(None);
         }
         // SAFETY: on the main thread.
         let apart = unsafe { WKContentWorld::worldWithName(&NSString::from_str("gradespace"), main) };
-        Some(Self { window, view, guard, apart, size: looks.picture })
+        Some(Self { window, view, guard, strip, apart, size: looks.picture })
     }
 
     /// Whether the window is still open; the person can close one that is on screen.
@@ -226,8 +310,16 @@ impl WebPage {
         (size.width, size.height)
     }
 
-    pub fn title(&self, title: &str) {
-        self.window.setTitle(&NSString::from_str(title));
+    /// What the strip above a website says and which buttons it has, the first being the one to expect.
+    pub fn strip(&self, text: &str, buttons: &[&str]) {
+        if let Some(strip) = &self.strip {
+            strip.show(text, buttons);
+        }
+    }
+
+    /// Which button of the strip was pressed, once.
+    pub fn pressed(&self) -> Option<usize> {
+        self.guard.ivars().pressed.take()
     }
 
     /// Give the page to the person (`true`), who may go anywhere and send forms, or take it back, which keeps it to the

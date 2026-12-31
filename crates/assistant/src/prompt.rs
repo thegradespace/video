@@ -23,6 +23,8 @@ pub enum Form {
     Board,
     /// The page of one scene ([`crate::explainer::read_scene`]).
     Scene,
+    /// The next steps on a website ([`crate::visit::read_next`]).
+    Visit,
 }
 
 impl Form {
@@ -32,6 +34,7 @@ impl Form {
             Self::Changes => crate::schema(),
             Self::Board => crate::explainer::board_schema(),
             Self::Scene => crate::explainer::scene_schema(),
+            Self::Visit => crate::visit::schema(),
         }
     }
 }
