@@ -152,8 +152,11 @@ pub(super) fn card(
     ui.add_space(8.0);
     generate::card(ui, t, |ui| {
         let length = clock(s.seconds);
-        let title =
-            if s.making { tl!("Making your explainer").to_owned() } else { tlf!("Storyboard: {n} scenes, about {length}", n = s.scenes, length = length) };
+        let title = match s.scenes {
+            _ if s.making => tl!("Making your explainer").to_owned(),
+            1 => tlf!("Storyboard: 1 scene, about {length}", length = length),
+            n => tlf!("Storyboard: {n} scenes, about {length}", n = n, length = length),
+        };
         ui.label(RichText::new(title).font(Tokens::semibold(13.5)).color(t.text));
         if s.making {
             note(ui, t, tl!("You can go on editing. It gets a sequence of its own when it is finished."));
