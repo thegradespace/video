@@ -52,6 +52,8 @@ pub(super) struct Cx<'a> {
     pub(super) make: generate::Cx<'a>,
     /// The Storyboard page is on show.
     pub(super) page: bool,
+    /// The project has a storyboard.
+    story: bool,
 }
 
 impl Cx<'_> {
@@ -115,7 +117,16 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let d = &mut app.ui.assistant;
     let g = &mut app.ui.generate;
     let e = &mut app.ui.explainer;
-    let mut cx = Cx { t, action: None, board: None, page, fits, busy: d.work.is_some(), make: generate::Cx { t, auto: &mut app.auto, film, action: None } };
+    let mut cx = Cx {
+        t,
+        action: None,
+        board: None,
+        page,
+        story: summary.is_some(),
+        fits,
+        busy: d.work.is_some(),
+        make: generate::Cx { t, auto: &mut app.auto, film, action: None },
+    };
     let body = Rect::from_min_max(pos2(rect.min.x + PAD, rect.min.y + 10.0), pos2(rect.max.x - PAD, rect.max.y - 8.0));
     // the box to type in stays in view: as high as it was last drawn, but never most of the panel
     let foot_id = egui::Id::unique("assistant-foot-height");
@@ -721,7 +732,11 @@ fn composer(d: &mut AssistantUi, g: &mut GenerateUi, ui: &mut egui::Ui, cameras:
     ui.add_enabled_ui(free, |ui| {
         if d.draft.is_empty() {
             let ideas = if cx.page {
-                [tl!("Why is the sky blue?"), tl!("Make it shorter"), tl!("Use simpler words"), ""]
+                if cx.story {
+                    [tl!("Make it shorter"), tl!("Use simpler words"), tl!("Start with a stronger question"), ""]
+                } else {
+                    [tl!("Why is the sky blue?"), tl!("How does a loan work?"), tl!("Show how to use a website"), ""]
+                }
             } else {
                 [tl!("Cut the pauses"), tl!("Add captions"), tl!("Add soft music"), tl!("Cut to whoever is speaking")]
             };

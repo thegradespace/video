@@ -124,7 +124,7 @@ const BOARD_RULES: &str = "Rules for a storyboard:\n\
 - Write for someone who knows nothing about it and watches once. Open with a concrete question or problem in the first scene, follow one example from start to end, and answer the question at the end.\n\
 - `words` is exactly what the voice says in that scene: short sentences, said aloud easily, numbers as they are spoken.\n\
 - `shows` says what is seen and how it changes while the words are said. Each scene has one large thing that moves or changes. Never a page of text.\n\
-- `look` describes the colours, the shapes and the example, so that every scene looks like the same film.\n\
+- `look` is all that each scene is told about the others' drawing, and each is drawn on its own. Give the one background as a hex colour, every other colour as a hex colour with what it is for, and for each thing seen in more than one scene its exact shape: width, height, corner radius, parts and their number, in pixels.\n\
 - kind website records a real website. Use it only for a website the person named, with its address in `address`. `shows` lists what to press and scroll to, in order. Leave `address` empty for every other scene.\n\
 - State only facts you are sure of. If the person gives facts, use theirs. Never make up numbers, quotations, prices or names. If a needed fact is missing, ask for it.\n\
 - If the request can be done, do it. Ask only when two readings lead to very different films, at most 3 questions with 2 to 4 short options each, and then give no scenes.\n\
@@ -146,7 +146,7 @@ How it should look:\n\
 - One large thing fills most of the picture and keeps changing while the words are said. Something moves at least every 3 seconds.\n\
 - Labels are 1 to 4 words, at least 28 pixels high, with strong contrast. Captions are shown at the bottom, so keep every word above the line given.\n\
 - Do not write out the spoken words. No emoji and no four-pointed star or sparkle shapes.\n\
-- Begin where the scene before ended when the same things are on show, and keep to the look.";
+- Begin where the scene before ended when the same things are on show, and keep to the look exactly: its background, its hex colours, and the shape and size it gives for each thing. Fill the whole picture with the background, flat, with no border or vignette.";
 
 fn object(properties: Value, required: &[&str]) -> Value {
     json!({"type": "object", "properties": properties, "required": required, "additionalProperties": false})

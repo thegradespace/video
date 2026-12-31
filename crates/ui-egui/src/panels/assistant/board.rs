@@ -129,7 +129,7 @@ fn line(ui: &mut egui::Ui, t: &Tokens, icon: Icon, what: &str, about: &str, cost
             ui.label(RichText::new(what).font(Tokens::semibold(13.0)).color(t.text));
             note(ui, t, about);
         });
-        ui.label(RichText::new(cost).size(12.5).color(t.text));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| ui.label(RichText::new(cost).size(12.5).color(t.text)));
     });
     ui.add_space(5.0);
 }
@@ -164,10 +164,13 @@ pub(super) fn card(
             });
             return;
         }
-        note(ui, t, if page { tl!("Read it on the left. The film is not made yet.") } else { tl!("It is kept with this project.") });
+        note(ui, t, if page { tl!("Read it on the left and change what you like.") } else { tl!("It is kept with this project.") });
         ui.add_space(6.0);
         if !page {
             open(page, ui, cx);
+            if let Some(m) = &e.message {
+                message(ui, t, m);
+            }
             return;
         }
         if s.animated > 0 {

@@ -127,6 +127,7 @@ fn save_switch_reset_rename_delete_and_restart() {
             "Maps",
             "Media",
             "Review",
+            "Storyboard",
             "Studio",
             "Titles",
             "Vertical",

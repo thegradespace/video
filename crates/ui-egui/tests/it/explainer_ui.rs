@@ -51,6 +51,9 @@ impl filmcraft_generate::Transport for NoNet {
     }
 }
 
+/// How often the app asks before a scene is drawn, so that the page can be seen while it works.
+const POLLS: u32 = 80;
+
 /// Draws a plain film in one go, but says so a few polls later.
 struct Easel;
 
@@ -65,7 +68,7 @@ impl Pages for Easel {
 impl Drawing for Stroke {
     fn poll(&mut self) -> Option<Result<Drawn, String>> {
         self.1 += 1;
-        if self.1 < 12 {
+        if self.1 < POLLS {
             return None;
         }
         let order = self.0.take()?;
@@ -77,7 +80,7 @@ impl Drawing for Stroke {
         Some(Ok(Drawn::Film(film.finish().unwrap())))
     }
     fn part(&self) -> f32 {
-        self.1 as f32 / 12.0
+        self.1 as f32 / POLLS as f32
     }
     fn seen(&self) -> Option<Seen> {
         let rgba = [40, 60, 120, 255].repeat(160 * 90);
