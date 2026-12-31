@@ -10,10 +10,34 @@ pub struct Prompt {
     pub system: String,
     pub film: String,
     pub request: String,
+    pub form: Form,
+}
+
+/// What shape the answer has to have.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Form {
+    /// Changes to a film ([`crate::read`]).
+    #[default]
+    Changes,
+    /// A storyboard ([`crate::explainer::read_board`]).
+    Board,
+    /// The page of one scene ([`crate::explainer::read_scene`]).
+    Scene,
+}
+
+impl Form {
+    /// The JSON schema the service enforces.
+    pub fn schema(self) -> serde_json::Value {
+        match self {
+            Self::Changes => crate::schema(),
+            Self::Board => crate::explainer::board_schema(),
+            Self::Scene => crate::explainer::scene_schema(),
+        }
+    }
 }
 
 /// The same rules as Gradespace Write, Sheets and Slides give (their `PLAIN_WRITING`).
-const PLAIN_WRITING: &str = "How to write, whenever the words are yours (what the person asks for comes first, and their own words, quotations and names are never changed to fit these): \
+pub(crate) const PLAIN_WRITING: &str = "How to write, whenever the words are yours (what the person asks for comes first, and their own words, quotations and names are never changed to fit these): \
 Use plain, everyday words, and say \"is\" and \"has\". One idea a sentence, in the active voice. \
 Be specific, and leave out any sentence that could be said of any film. \
 Do not use em dashes, en dashes or hyphens as punctuation between words; use a full stop or a comma. A colon only comes before a list or an example. \
@@ -130,5 +154,5 @@ pub fn prompt(material: &Material, turns: &[Turn], request: &str) -> Prompt {
         ask.push_str("</earlier>\nThe film above is as it is now, with every change the person kept.\n");
     }
     let _ = write!(ask, "<request>{}</request>", request.trim());
-    Prompt { system: format!("{ROLE}\n\n{RULES}\n\n{KINDS}\n\n{MAKE}\n\n{PLAIN_WRITING}"), film, request: ask }
+    Prompt { system: format!("{ROLE}\n\n{RULES}\n\n{KINDS}\n\n{MAKE}\n\n{PLAIN_WRITING}"), film, request: ask, form: Form::Changes }
 }

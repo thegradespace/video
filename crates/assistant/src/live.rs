@@ -31,7 +31,7 @@ async fn request(key: &Secret, prompt: &Prompt, stills: &[Still]) -> Result<Stri
         content.push(BetaImageBlockParam::from_bytes(still.jpeg.clone(), BetaBase64ImageSourceMediaType::Jpeg).into());
     }
     content.push(BetaContentBlockParam::text(prompt.request.as_str()));
-    let format = BetaJsonOutputFormat::new(crate::schema());
+    let format = BetaJsonOutputFormat::new(prompt.form.schema());
     let params = MessageCreateParams::new(CLAUDE_MODEL, [BetaMessageParam::user(content)], MAX_TOKENS)
         .system(prompt.system.as_str())
         .thinking(BetaThinkingConfigAdaptive::new())
