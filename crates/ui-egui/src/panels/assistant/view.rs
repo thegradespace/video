@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use egui::{Align, Color32, Frame, Rect, RichText, Stroke, pos2, vec2};
-use filmcraft_assistant::{Edit, Making, Question, Secret, What, Wish, keys};
+use filmcraft_assistant::{Edit, Ground, Making, Question, Secret, What, Wish, keys};
 use filmcraft_engine::assistant::{Step, Study};
 use filmcraft_time::Tick;
 
-use super::{Answer, AssistantUi, Doing, Now, Offer, Shown, Stage, board};
+use super::{Answer, AssistantUi, Doing, Now, Offer, Shown, Stage, board, export, skills};
 use crate::FilmcraftApp;
 use crate::icons::{self, Icon};
 use crate::panels::explainer;
@@ -45,6 +45,8 @@ pub(super) struct Cx<'a> {
     pub(super) t: Tokens,
     action: Option<Action>,
     pub(super) board: Option<board::Action>,
+    pub(super) skill: Option<skills::Action>,
+    pub(super) export: Option<export::Action>,
     /// The suggestions are about the film as it is.
     fits: bool,
     busy: bool,
@@ -68,8 +70,16 @@ fn icon_of(edit: &Edit) -> Icon {
         Edit::Angles(_) => Icon::Camera,
         Edit::SpeechFrom(_) => Icon::Mic,
         Edit::Remove(_) => Icon::Razor,
-        Edit::Title { .. } => Icon::Type,
-        Edit::Captions => Icon::Captions,
+        Edit::Title { .. } | Edit::ChangeTitle { .. } => Icon::Type,
+        Edit::MovingWords { ground: Ground::Film, .. } => Icon::Captions,
+        Edit::MovingWords { .. } => Icon::Type,
+        Edit::Captions(_) => Icon::Captions,
+        Edit::Zoom { .. } => Icon::ZoomIn,
+        Edit::Speed { .. } => Icon::Stopwatch,
+        Edit::Look { .. } => Icon::Palette,
+        Edit::Shape { .. } => Icon::Rectangle,
+        Edit::Move { .. } => Icon::Slide,
+        Edit::TakeOut { .. } => Icon::Trash,
         Edit::AddSound { .. } => Icon::Music,
         Edit::AddPicture { .. } => Icon::Image,
         Edit::EffectSound { .. } => Icon::Audio,
@@ -114,6 +124,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let page = explainer::on_page(app);
     let summary = explainer::summary(app);
     let voices = summary.as_ref().filter(|s| page && !s.making).map(|_| board::voices(app)).unwrap_or_default();
+    let file = export::offer(app, fits);
     let d = &mut app.ui.assistant;
     let g = &mut app.ui.generate;
     let e = &mut app.ui.explainer;
@@ -121,6 +132,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         t,
         action: None,
         board: None,
+        skill: None,
+        export: None,
         page,
         story: summary.is_some(),
         fits,
@@ -138,7 +151,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     egui::ScrollArea::vertical().id_salt("assistant-scroll").auto_shrink([false, false]).show(&mut child, |ui| {
         ui.set_max_width(ui.available_width() - 8.0);
         clear_outlines(ui, &t);
-        conversation(d, g, &shots, held, ui, &mut cx);
+        conversation(d, g, &shots, held, file.as_ref(), ui, &mut cx);
         // Claude's questions come first
         let asking = matches!(&d.now, Some(Now { stage: Stage::Board(b), .. }) if !b.questions.is_empty());
         if let Some(s) = summary.as_ref().filter(|_| !asking) {
@@ -165,7 +178,13 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         ui.data_mut(|d| d.insert_temp(foot_id, wanted));
         ui.ctx().request_repaint();
     }
-    let (action, make, board) = (cx.action, cx.make.action, cx.board);
+    let (action, make, board, skill, export) = (cx.action, cx.make.action, cx.board, cx.skill, cx.export);
+    if let Some(skill) = skill {
+        skills::act(app, ui.ctx(), skill);
+    }
+    if let Some(export) = export {
+        export::act(app, ui.ctx(), export);
+    }
     if let Some(board) = board {
         board::act(app, ui.ctx(), board);
     }
@@ -177,7 +196,15 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     }
 }
 
-fn conversation(d: &mut AssistantUi, g: &mut GenerateUi, shots: &generate::making::Faces, held: bool, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+fn conversation(
+    d: &mut AssistantUi,
+    g: &mut GenerateUi,
+    shots: &generate::making::Faces,
+    held: bool,
+    file: Option<&export::Offer>,
+    ui: &mut egui::Ui,
+    cx: &mut Cx<'_>,
+) {
     let t = &cx.t.clone();
     if !d.faces.is_empty() {
         cameras_row(&d.faces, ui, t);
@@ -190,7 +217,7 @@ fn conversation(d: &mut AssistantUi, g: &mut GenerateUi, shots: &generate::makin
             tl!("A question, a topic or a website. Say how long it should be and who it is for, if that matters.")
         } else {
             tl!(
-                "It can line up cameras that filmed the same thing, cut to whoever is speaking, cut pauses, add titles, captions, risers and fades, and make new shots, music and voices. You choose what goes in."
+                "It can cut, line up cameras, follow whoever is speaking, colour, zoom, change the speed and the shape, add titles, captions, moving words, music and fades, and make new shots and voices. Then it saves the film in the format you want. You choose what goes in."
             )
         };
         note(ui, t, about);
@@ -222,6 +249,9 @@ fn conversation(d: &mut AssistantUi, g: &mut GenerateUi, shots: &generate::makin
             && !a.reply.make.is_empty()
         {
             offers(a, g, ui, cx);
+        }
+        if let Some(file) = file {
+            export::show(file, ui, cx);
         }
         generate::making::cards(g, shots, held, |m| m.id > since, ui, &mut cx.make);
     }
@@ -283,6 +313,9 @@ fn stage(now: &mut Now, board: bool, typed: &mut String, study: Option<&Study>, 
                 tlf!("{words} spoken words and {stills} still pictures, with the names of your clips.", words = *words, stills = *stills)
             };
             ui.label(RichText::new(what).size(13.0).color(t.text));
+            if let Some(s) = &now.skill {
+                ui.label(RichText::new(tlf!("The words of your skill {name}.", name = s.skill.name)).size(13.0).color(t.text));
+            }
             ui.label(RichText::new(tlf!("About ${cost} on your Claude account.", cost = format!("{:.2}", dollars.max(0.01)))).size(13.0).color(t.text));
             if let Some(why) = study.filter(|_| !board).and_then(|s| s.material().no_words.as_ref()) {
                 note(ui, t, &tlf!("The words are missing: {why}.", why = why));
@@ -300,7 +333,13 @@ fn stage(now: &mut Now, board: bool, typed: &mut String, study: Option<&Study>, 
                 back(ui, cx);
             });
         }),
-        Stage::Answer(a) => answer(a, study, ui, cx),
+        Stage::Answer(a) => {
+            if let Some(s) = &now.skill {
+                note(ui, t, &tlf!("Followed your skill {name}", name = s.skill.name));
+                ui.add_space(4.0);
+            }
+            answer(a, study, ui, cx);
+        }
         Stage::Board(b) => {
             if !b.say.is_empty() {
                 ui.label(RichText::new(&b.say).size(13.0).color(t.text));
@@ -332,6 +371,7 @@ fn working((doing, part): (Doing, f64), ui: &mut egui::Ui, cx: &mut Cx<'_>) {
         Doing::Send => (tl!("Claude is working on it"), false),
         Doing::Try => (tl!("Trying the changes on a copy"), false),
         Doing::Make => (tl!("Making the changes"), false),
+        Doing::Write => (tl!("Writing down how this film was edited"), false),
     };
     card(ui, t, |ui| {
         ui.horizontal(|ui| {
@@ -517,7 +557,15 @@ fn suggestions(a: &mut Answer, study: Option<&Study>, lined: bool, ui: &mut egui
                     }
                 });
             }
-            Shown::Applied => {}
+            Shown::Applied => {
+                ui.add_space(8.0);
+                let r =
+                    button(ui, t, tl!("Save as a skill"), !cx.busy).on_hover_text(tl!("Claude writes down how you edited this film, to use on the next one."));
+                cx.seen(ui, "skill.write", &r, "Save as a skill");
+                if r.clicked() {
+                    cx.skill = Some(skills::Action::Write);
+                }
+            }
         }
     });
 }
@@ -729,28 +777,37 @@ fn composer(d: &mut AssistantUi, g: &mut GenerateUi, ui: &mut egui::Ui, cameras:
     let preview = matches!(&d.now, Some(Now { stage: Stage::Answer(a), .. }) if matches!(a.shown, Shown::Preview { .. }));
     let waiting = matches!(&d.now, Some(Now { stage: Stage::Confirm { .. } | Stage::Model(_), .. }));
     let free = d.work.is_none() && !preview && !waiting;
+    let skill = d.skill.as_ref().filter(|_| !cx.page);
     ui.add_enabled_ui(free, |ui| {
-        if d.draft.is_empty() {
+        if let Some(skill) = skill {
+            skills::chosen(skill, ui, cx);
+        }
+        if d.draft.is_empty() && skill.is_none() {
             let ideas = if cx.page {
                 if cx.story {
-                    [tl!("Make it shorter"), tl!("Use simpler words"), tl!("Start with a stronger question"), ""]
+                    [tl!("Make it shorter"), tl!("Use simpler words"), tl!("Start with a stronger question"), "", ""]
                 } else {
-                    [tl!("Why is the sky blue?"), tl!("How does a loan work?"), tl!("Show how to use a website"), ""]
+                    [tl!("Why is the sky blue?"), tl!("How does a loan work?"), tl!("Show how to use a website"), "", ""]
                 }
             } else {
-                [tl!("Cut the pauses"), tl!("Add captions"), tl!("Add soft music"), tl!("Cut to whoever is speaking")]
+                [tl!("Cut the pauses"), tl!("Add captions"), tl!("Add soft music"), tl!("Warm up the colours"), tl!("Cut to whoever is speaking")]
             };
             ui.horizontal_wrapped(|ui| {
                 if !cx.page {
+                    let r = skills::chip(ui, t, tl!("Skills")).on_hover_text(tl!("Notes on how you like a kind of film edited"));
+                    cx.seen(ui, "skills", &r, "Skills");
+                    if r.clicked() {
+                        cx.skill = Some(skills::Action::Page);
+                    }
                     let idea = tl!("Explain something");
-                    let r = ui.add(egui::Button::new(RichText::new(idea).size(12.0).color(t.text)).corner_radius(12.0).stroke(Stroke::new(1.0, t.text_dim)));
+                    let r = skills::chip(ui, t, idea);
                     cx.seen(ui, "explain", &r, idea);
                     if r.clicked() {
                         cx.action = Some(Action::Explain);
                     }
                 }
-                for (n, idea) in ideas.into_iter().enumerate().filter(|(n, idea)| !idea.is_empty() && (*n < 3 || cameras)) {
-                    let r = ui.add(egui::Button::new(RichText::new(idea).size(12.0).color(t.text)).corner_radius(12.0).stroke(Stroke::new(1.0, t.text_dim)));
+                for (n, idea) in ideas.into_iter().enumerate().filter(|(n, idea)| !idea.is_empty() && (*n < 4 || cameras)) {
+                    let r = skills::chip(ui, t, idea);
                     cx.seen(ui, &format!("suggest.{n}"), &r, idea);
                     if r.clicked() {
                         d.draft = idea.to_owned();
@@ -759,7 +816,11 @@ fn composer(d: &mut AssistantUi, g: &mut GenerateUi, ui: &mut egui::Ui, cameras:
             });
             ui.add_space(6.0);
         }
-        let hint = if cx.page { tl!("Say what to explain, or what to change…") } else { tl!("Say what to change or make…") };
+        let hint = match (cx.page, skill) {
+            (true, _) => tl!("Say what to explain, or what to change…"),
+            (false, Some(_)) => tl!("Press Ask, or add what else you want…"),
+            (false, None) => tl!("Say what to change or make…"),
+        };
         // Return sends, Shift+Return starts a new line. The box has an id of its own, so that it keeps
         // the cursor when the ideas above it go at the first letter
         let line = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter);

@@ -30,6 +30,17 @@ fn overlap(a: TimeRange, b: TimeRange) -> Option<TimeRange> {
     (end > start).then(|| TimeRange::from_bounds(start, end))
 }
 
+/// Where the moments of the film went when changes were made to it.
+#[derive(Clone, Debug)]
+pub struct When(pub(super) Clock);
+
+impl When {
+    /// Where a moment is now, in seconds. One that was cut out is where the film goes on after it.
+    pub fn at(&self, seconds: f64) -> f64 {
+        self.0.point(Tick::from_seconds_f64(seconds)).seconds()
+    }
+}
+
 impl Clock {
     pub(super) fn new(film: Tick) -> Self {
         let whole = TimeRange::new(Tick::ZERO, film);
@@ -119,9 +130,7 @@ impl Shift {
             Self::Move { r, to } if to < r.start && x.start >= to && x.start < r.start => TimeRange::new(x.start + r.duration, x.duration),
             Self::Move { r, to } if to < r.start && x.start >= r.start && x.start < r.end() => TimeRange::new(x.start - r.start + to, x.duration),
             Self::Move { r, to } if to > r.start && x.start >= r.end() && x.start < to => TimeRange::new(x.start - r.duration, x.duration),
-            Self::Move { r, to } if to > r.start && x.start >= r.start && x.start < r.end() => {
-                TimeRange::new(x.start - r.start + to - r.duration, x.duration)
-            }
+            Self::Move { r, to } if to > r.start && x.start >= r.start && x.start < r.end() => TimeRange::new(x.start - r.start + to - r.duration, x.duration),
             _ => x,
         }
     }

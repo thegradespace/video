@@ -534,6 +534,10 @@ pub struct UiState {
     #[cfg(not(target_arch = "wasm32"))]
     #[serde(skip)]
     pub explainer: crate::panels::explainer::ExplainerUi,
+    /// Skills page: the skill being written or changed. Kept ones are files.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(skip)]
+    pub skills: crate::panels::skills::SkillsUi,
     /// Export mode: settings, preset, destination, range, the Preset Manager and Quick Export.
     #[serde(default)]
     pub export: crate::panels::export_mode::ExportUi,
@@ -1069,6 +1073,8 @@ impl Default for UiState {
             assistant: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             explainer: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            skills: Default::default(),
             export: Default::default(),
             text_tab: captions_tab(),
             script: Default::default(),

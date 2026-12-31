@@ -27,6 +27,7 @@ mod run;
 mod stills;
 mod words;
 
+pub use clock::When;
 pub use ears::{Ears, download_ears, ears};
 pub use run::{Done, land};
 
@@ -273,9 +274,10 @@ impl Study {
         self.lined.as_ref()
     }
 
-    /// Everything transcribed so far, for the next study.
-    pub fn transcripts(&self) -> &Transcripts {
-        &self.s.project.transcripts
+    /// Everything transcribed so far, for the next study. A lent file is left out: outside this
+    /// copy its number may come to mean another file.
+    pub fn transcripts(&self) -> Transcripts {
+        self.s.project.transcripts.iter().filter(|(i, _)| !self.lent.contains(i)).map(|(i, t)| (*i, t.clone())).collect()
     }
 
     /// Whether some of the film's sound still has to be written down.

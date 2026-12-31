@@ -9,7 +9,7 @@ use filmcraft_project::{ClipId, ItemId, ParamValue, Project, Sequence, Track, Tr
 use filmcraft_time::{FrameRate, Tick, TimeRange};
 use serde_json::json;
 
-use super::clock::{Clock, Shift};
+use super::clock::{Clock, Shift, When};
 use super::picture::{Set, is_adjustment, look_name};
 use super::{Camera, MAIN_EDIT, Mark, On, Study, Target, copy_of, heard, other, pieces, sound_of, span};
 use crate::{EngineError, Result, Session};
@@ -26,6 +26,8 @@ pub struct Done {
     sequence: ItemId,
     /// For each change, in the order given: why it could not be made.
     pub failed: Vec<Option<String>>,
+    /// Where the moments of the film went.
+    pub when: When,
 }
 
 /// Put the changed film in place of the open one, as one undo step. Refused when the film was
@@ -180,7 +182,7 @@ impl Study {
         }
         h.drop_unused();
         let sequence = h.s.state.active_sequence.ok_or(EngineError::NoSequence)?;
-        Ok(Done { project: h.s.project.clone(), sequence, failed })
+        Ok(Done { project: h.s.project.clone(), sequence, failed, when: When(h.clock) })
     }
 
     /// Where a change shows on the timeline, in the lined-up film.
@@ -503,7 +505,12 @@ impl Hands<'_> {
 
     /// A skill's files that no change used do not stay in the project.
     fn drop_unused(&mut self) {
-        let used = |p: &Project, id: ItemId| p.items.keys().filter_map(|k| p.sequence(*k)).any(|q| q.all_tracks().flat_map(|t| &t.items).any(|i| p.resolve_media(i.item).is_some_and(|r| r.0 == id)));
+        let used = |p: &Project, id: ItemId| {
+            p.items
+                .keys()
+                .filter_map(|k| p.sequence(*k))
+                .any(|q| q.all_tracks().flat_map(|t| &t.items).any(|i| p.resolve_media(i.item).is_some_and(|r| r.0 == id)))
+        };
         let gone: Vec<ItemId> = self.study.lent.iter().copied().filter(|id| !used(&self.s.project, *id)).collect();
         if !gone.is_empty() {
             let p = std::sync::Arc::make_mut(&mut self.s.project);
@@ -636,7 +643,8 @@ impl Hands<'_> {
         };
         let mut work: Vec<(ClipId, &str)> = Vec::new();
         if lane != Lane::Sound {
-            let shown = q.video_tracks.iter().filter(|t| t.enabled).flat_map(|t| &t.items).filter(|i| i.enabled && !is_adjustment(&self.s.project, i)).collect();
+            let shown =
+                q.video_tracks.iter().filter(|t| t.enabled).flat_map(|t| &t.items).filter(|i| i.enabled && !is_adjustment(&self.s.project, i)).collect();
             work.extend(ends(shown).into_iter().map(|c| (c, "sequence.applyVideoTransition")));
         }
         if lane != Lane::Picture {

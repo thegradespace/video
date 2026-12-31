@@ -186,11 +186,15 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: PanelKind, rect: Rect)
         PanelKind::Assistant => assistant::show(app, ui, rect),
         #[cfg(not(target_arch = "wasm32"))]
         PanelKind::Storyboard => explainer::show(app, ui, rect),
+        #[cfg(not(target_arch = "wasm32"))]
+        PanelKind::Skills => skills::show(app, ui, rect),
         PanelKind::ProjectNotes => notes::show(app, ui, rect),
         other => crate::dock::placeholder(ui, rect, &app.tokens, &tlf!("{panel} — coming in a later milestone", panel = crate::i18n::t(other.title()))),
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod skills;
 pub mod sound_desk;
 pub mod source_drag;
 pub mod source_range;

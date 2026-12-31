@@ -17,12 +17,12 @@ use serde_json::{Value, json};
 
 use crate::support::{Drive, Launch, builder, demo_session, driver, save_snapshot, with_snapshots};
 
-driver!(Driver);
+driver!(pub Driver);
 
 /// Answers for Claude, and keeps what it was sent.
-struct Fake {
+pub struct Fake {
     answers: Mutex<Vec<Result<String, Error>>>,
-    sent: Mutex<Vec<(String, usize)>>,
+    pub sent: Mutex<Vec<(String, usize)>>,
 }
 
 impl Transport for Fake {
@@ -47,11 +47,11 @@ fn ears() -> FixedTranscriber {
     FixedTranscriber { transcript, id: "test".into() }
 }
 
-fn reply(changes: Value) -> Result<String, Error> {
+pub fn reply(changes: Value) -> Result<String, Error> {
     Ok(json!({"say": "I would tidy the start and the end.", "questions": [], "changes": changes}).to_string())
 }
 
-fn two_changes() -> Result<String, Error> {
+pub fn two_changes() -> Result<String, Error> {
     reply(json!([
         {"kind": "title", "title": "Add a title", "why": "Over the first shot", "text": "The garden", "place": "middle", "from": 1.0, "to": 4.0},
         {"kind": "fade", "title": "Fade out", "why": "The end was sudden", "edge": "end", "lane": "both", "seconds": 1.5},
@@ -59,7 +59,7 @@ fn two_changes() -> Result<String, Error> {
 }
 
 impl Driver {
-    fn with(mut session: Session, answers: Vec<Result<String, Error>>) -> (Self, Arc<Fake>) {
+    pub fn with(mut session: Session, answers: Vec<Result<String, Error>>) -> (Self, Arc<Fake>) {
         session.transcriber = Some(Arc::new(ears()));
         let mut d = Self::open(session, with_snapshots(builder()));
         let fake = Arc::new(Fake { answers: Mutex::new(answers), sent: Mutex::default() });
@@ -70,7 +70,7 @@ impl Driver {
         (d, fake)
     }
     /// Run frames until `id` is there.
-    fn until(&mut self, id: &str) {
+    pub fn until(&mut self, id: &str) {
         let started = Instant::now();
         while !self.has(id) {
             assert!(started.elapsed() < Duration::from_secs(60), "no {id}: {:?}", self.app().ui.assistant);
@@ -78,13 +78,13 @@ impl Driver {
             self.frames(2);
         }
     }
-    fn ask(&mut self, text: &str) {
+    pub fn ask(&mut self, text: &str) {
         self.app().ui.assistant.draft = text.into();
         self.frames(2);
         self.click("assistant.ask");
         self.frames(2);
     }
-    fn picture(&mut self, name: &str) {
+    pub fn picture(&mut self, name: &str) {
         for theme in ["light", "dark"] {
             self.ok("engine.execute", json!({"command": format!("view.theme.{theme}"), "params": {}}));
             for _ in 0..6 {
@@ -94,7 +94,7 @@ impl Driver {
             save_snapshot(self, 2, &format!("assistant-{name}-{theme}.png"));
         }
     }
-    fn project(&mut self) -> Arc<filmcraft_project::Project> {
+    pub fn project(&mut self) -> Arc<filmcraft_project::Project> {
         self.app().session.project.clone()
     }
     fn undo(&mut self) {
@@ -292,7 +292,7 @@ struct Shop {
 }
 
 /// `seconds` of a quiet tone.
-fn wave(seconds: u32) -> Vec<u8> {
+pub fn wave(seconds: u32) -> Vec<u8> {
     let rate = 8000u32;
     let data: Vec<u8> = (0..rate * seconds).flat_map(|i| (((f64::from(i) * 0.2).sin() * 4000.0) as i16).to_le_bytes()).collect();
     let mut w = b"RIFF".to_vec();

@@ -40,6 +40,8 @@ pub enum PanelKind {
     Assistant,
     /// Gradespace Video: the scenes of an explainer.
     Storyboard,
+    /// Gradespace Video: the person's editing skills for the Assistant.
+    Skills,
     Properties,
     Text,
     Script,
@@ -51,7 +53,7 @@ pub enum PanelKind {
 }
 
 impl PanelKind {
-    pub const ALL: [PanelKind; 33] = [
+    pub const ALL: [PanelKind; 34] = [
         PanelKind::Project,
         PanelKind::MediaBrowser,
         PanelKind::Libraries,
@@ -77,6 +79,7 @@ impl PanelKind {
         PanelKind::Generate,
         PanelKind::Assistant,
         PanelKind::Storyboard,
+        PanelKind::Skills,
         PanelKind::Properties,
         PanelKind::Text,
         PanelKind::Script,
@@ -113,6 +116,7 @@ impl PanelKind {
             PanelKind::Generate => "Maps",
             PanelKind::Assistant => "Assistant",
             PanelKind::Storyboard => "Storyboard",
+            PanelKind::Skills => "Skills",
             PanelKind::Properties => "Properties",
             PanelKind::Text => "Text",
             PanelKind::Script => "Script",
@@ -201,9 +205,9 @@ fn vsplit(size: SplitSize, a: Node<PanelKind>, b: Node<PanelKind>) -> Node<Panel
 pub const LAYOUTS: [&str; 3] = ["Studio", "Classic", "Focus"];
 
 /// The side menu's pages: each is a workspace of its own, laid out for one kind of work. The rest are for editing.
-pub const PAGES: [&str; 9] = ["Media", "Titles", "Captions and Graphics", "Audio", "Effects", "Color", "Generate", "Assistant", "Storyboard"];
+pub const PAGES: [&str; 10] = ["Media", "Titles", "Captions and Graphics", "Audio", "Effects", "Color", "Generate", "Assistant", "Storyboard", "Skills"];
 
-pub const WORKSPACES: [&str; 19] = [
+pub const WORKSPACES: [&str; 20] = [
     "Studio",
     "Classic",
     "Focus",
@@ -212,6 +216,7 @@ pub const WORKSPACES: [&str; 19] = [
     "Generate",
     "Assistant",
     "Storyboard",
+    "Skills",
     "Editing",
     "Assembly",
     "Color",
@@ -874,6 +879,8 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
         }
         // The scenes of an explainer, and the chat it is asked for in.
         "Storyboard" => hsplit(SplitSize::FixedSecond(CHAT_WIDTH), tabs(&[Storyboard], 0), tabs(&[Assistant, Properties], 0)),
+        // The skills to choose from, beside the chat that follows them.
+        "Skills" => hsplit(SplitSize::FixedSecond(CHAT_WIDTH), tabs(&[Skills], 0), tabs(&[Assistant, Properties], 0)),
         "Script" => vsplit(
             Ratio(0.76),
             hsplit(Ratio(0.67), tabs(&[Script], 0), vsplit(Ratio(0.58), tabs(&[Source, Program, Text], 0), tabs(&[Project, MediaBrowser], 0))),
@@ -1219,8 +1226,8 @@ mod tests {
         for w in WORKSPACES {
             let d = workspace(w);
             d.validate().unwrap();
-            // the Storyboard page is written before there is a film
-            let film = w != crate::panels::explainer::PAGE;
+            // a storyboard and a skill are written without the film
+            let film = ![crate::panels::explainer::PAGE, crate::panels::skills::PAGE].contains(&w);
             assert_eq!(d.contains(&PanelKind::Timeline), film, "{w}");
             assert_eq!(d.contains(&PanelKind::Program), film, "{w}");
         }

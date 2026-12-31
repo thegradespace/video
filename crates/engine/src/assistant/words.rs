@@ -219,7 +219,8 @@ impl Hands<'_> {
         };
         let (on, ink, loud) = colours(ground, accent);
         for (range, said) in work {
-            let made = self.s.execute("graphics.newText", json!({"text": WORDS, "newClip": true, "time": range.start.0, "seconds": range.duration.seconds()}))?;
+            let made =
+                self.s.execute("graphics.newText", json!({"text": WORDS, "newClip": true, "time": range.start.0, "seconds": range.duration.seconds()}))?;
             let id = made["clip"].as_u64().map(ClipId).ok_or_else(|| other("the words could not be added"))?;
             let texts: Vec<(String, bool)> = said.iter().map(|w| (w.text.trim().to_owned(), big.contains(&bare(&w.text)))).collect();
             let placed = set(&texts, frame, ground);
@@ -242,9 +243,12 @@ impl Hands<'_> {
                     back.params.insert("opacity".into(), Param::new(ParamValue::Float(55.0)));
                 }
                 let mut layers = vec![back];
-                layers.extend(placed.iter().zip(&said).map(|(p, w)| {
-                    layer(p, clip.source_in + (w.start - range.start).max(Tick::ZERO), ground, if p.big { loud } else { ink })
-                }));
+                layers.extend(
+                    placed
+                        .iter()
+                        .zip(&said)
+                        .map(|(p, w)| layer(p, clip.source_in + (w.start - range.start).max(Tick::ZERO), ground, if p.big { loud } else { ink })),
+                );
                 clip.effects.splice(first..first, layers);
                 ensure_layer_uids(&mut clip.effects);
                 let t = q.track_mut(track).ok_or_else(|| other("no track could be added"))?;

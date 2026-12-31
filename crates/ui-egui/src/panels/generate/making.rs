@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use egui::{RichText, vec2};
-use filmcraft_assistant::{Making as Wished, Range, Wish};
+use filmcraft_assistant::{Making as Wished, Wish};
+use filmcraft_engine::assistant::When;
 use filmcraft_engine::clip_generate::{self, Fit};
 use filmcraft_generate::{Https, Request, Secret, Sharpness, Ticket};
 use filmcraft_project::{ClipId, ItemId};
@@ -98,16 +99,11 @@ impl Making {
     }
 }
 
-/// The time of something once `cuts` were taken out of the film.
-pub(in crate::panels) fn after_cuts(at: f64, cuts: &[Range]) -> f64 {
-    cuts.iter().filter(|c| c.from < at).fold(at, |t, c| t - (c.to.min(at) - c.from)).max(0.0)
-}
-
-/// The film was cut by an answer: what that answer offered moves with it.
-pub(in crate::panels) fn moved(d: &mut GenerateUi, answer: u64, cuts: &[Range]) {
+/// The film's times were changed by an answer: what that answer offered moves with them.
+pub(in crate::panels) fn moved(d: &mut GenerateUi, answer: u64, when: &When) {
     for m in d.makings.iter_mut().filter(|m| m.answer == Some(answer) && !m.over()) {
         if let Some(Place { spot: Spot::At { time, .. }, .. }) = &mut m.place {
-            *time = Tick::from_seconds_f64(after_cuts(time.seconds(), cuts));
+            *time = Tick::from_seconds_f64(when.at(time.seconds()));
         }
     }
 }
@@ -520,17 +516,4 @@ fn put_back(d: &mut GenerateUi, kind: Kind, again: Again) {
         d.from_frame = again.from_frame;
     }
     d.open_form(kind);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_time_moves_with_the_cuts_before_it() {
-        let cuts = [Range { from: 2.0, to: 4.0 }, Range { from: 10.0, to: 11.0 }];
-        for (at, want) in [(0.0, 0.0), (2.0, 2.0), (3.0, 2.0), (4.0, 2.0), (8.0, 6.0), (20.0, 17.0)] {
-            assert!((after_cuts(at, &cuts) - want).abs() < 1e-9, "{at}");
-        }
-    }
 }

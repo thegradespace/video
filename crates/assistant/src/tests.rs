@@ -237,7 +237,9 @@ fn what_is_in_the_film_can_be_changed_and_taken_out() {
     assert_eq!(out, Some(Edit::TakeOut { clips: vec!["C4".into()], captions: true }));
     assert_eq!(first(&f, json!({"kind": "take_out", "names": ["F1"]})), None);
     assert_eq!(first(&film(), json!({"kind": "take_out", "names": ["captions"]})), None);
-    let Some(Edit::Captions(c)) = first(&f, json!({"kind": "captions", "color": "#ffcc00", "amount": 130, "style": "outline", "place": "middle"})) else { panic!() };
+    let Some(Edit::Captions(c)) = first(&f, json!({"kind": "captions", "color": "#ffcc00", "amount": 130, "style": "outline", "place": "middle"})) else {
+        panic!()
+    };
     assert_eq!((c.color, c.size, c.backing, c.place), (Some([255, 204, 0]), Some(130.0), Some(Backing::Outline), Some(Place::Middle)));
 }
 

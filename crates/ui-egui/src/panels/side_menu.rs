@@ -99,8 +99,8 @@ impl Section {
         let at = app.ui.workspace.as_str();
         match self {
             Section::Edit => !PAGES.contains(&at),
-            // the storyboard is a page of the Assistant's
-            Section::Assistant => matches!(at, "Assistant" | "Storyboard"),
+            // the storyboard and the skills are pages of the Assistant's
+            Section::Assistant => matches!(at, "Assistant" | "Storyboard" | "Skills"),
             _ => self.page() == Some(at),
         }
     }

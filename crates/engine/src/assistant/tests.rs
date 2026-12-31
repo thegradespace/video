@@ -310,7 +310,7 @@ fn transcripts_are_not_made_twice() {
     let Some(s) = two_cameras() else { return };
     let first = look(&s);
     assert!(!first.transcripts().is_empty());
-    let mut again = Study::new(&s, first.transcripts()).unwrap();
+    let mut again = Study::new(&s, &first.transcripts()).unwrap();
     let silent = FixedTranscriber { transcript: Transcript::default(), id: "never".into() };
     again.look(Ok(&silent), &Options::default(), &mut |_, _| true).unwrap();
     assert_eq!(again.material().lines, first.material().lines);
@@ -375,7 +375,11 @@ fn speed_and_moves_carry_every_track_and_leave_the_music_whole() {
     assert!((w.iter().find(|w| w.0 == "One").unwrap().1 - 5.0).abs() < 0.05, "moved 2 later, cut 1: {w:?}");
     // the cut takes its second out of the music too, the rest leaves it alone
     let music = &q.audio_tracks[1].items;
-    assert!(music.iter().all(|i| i.speed == 1.0) && near(music.iter().map(|i| i.end()).max().unwrap(), long), "{:?}", music.iter().map(|i| i.range()).collect::<Vec<_>>());
+    assert!(
+        music.iter().all(|i| i.speed == 1.0) && near(music.iter().map(|i| i.end()).max().unwrap(), long),
+        "{:?}",
+        music.iter().map(|i| i.range()).collect::<Vec<_>>()
+    );
     assert_eq!(music.len(), 2);
 }
 
@@ -386,7 +390,11 @@ fn a_look_colours_the_film_and_a_new_one_replaces_it() {
     let plain = seen(&mut s, 3.0);
     assert!(!grey(&plain));
     let study = look(&s);
-    apply(&mut s, &study, &[Edit::Look { look: Look::Mono, percent: 100.0, at: None }, Edit::Title { text: "Hi".into(), at: r(1.0, 2.0), place: Place::Middle }]);
+    apply(
+        &mut s,
+        &study,
+        &[Edit::Look { look: Look::Mono, percent: 100.0, at: None }, Edit::Title { text: "Hi".into(), at: r(1.0, 2.0), place: Place::Middle }],
+    );
     assert!(grey(&seen(&mut s, 3.0)) && grey(&seen(&mut s, 8.0)));
     let study = look(&s);
     let layer = study.material().clips.iter().find(|c| c.what == What::Layer).unwrap();

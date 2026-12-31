@@ -354,7 +354,10 @@ impl Hands<'_> {
         let near = Tick::from_seconds_f64(0.12);
         // at a cut the picture may jump back; inside a shot it has to travel
         let ends_on_cut = at.end() + near >= q.duration()
-            || q.video_tracks.iter().filter(|t| t.enabled).any(|t| t.items.iter().any(|i| (i.start - at.end()).abs() <= near || (i.end() - at.end()).abs() <= near));
+            || q.video_tracks
+                .iter()
+                .filter(|t| t.enabled)
+                .any(|t| t.items.iter().any(|i| (i.start - at.end()).abs() <= near || (i.end() - at.end()).abs() <= near));
         let id = self.layer(ZOOM, at)?;
         let point = ParamValue::Vec2(Vec2::new(w * focus.0, h * focus.1));
         let mut e = filmcraft_project::find_effect("transform").map(|d| d.instance()).ok_or_else(|| other("the zoom is missing from this app"))?;

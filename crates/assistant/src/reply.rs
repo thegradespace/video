@@ -133,19 +133,8 @@ pub enum Look {
 }
 
 impl Look {
-    pub const ALL: [Self; 11] = [
-        Self::Warm,
-        Self::Cool,
-        Self::Golden,
-        Self::Bright,
-        Self::Vivid,
-        Self::Soft,
-        Self::Cinema,
-        Self::Contrast,
-        Self::Night,
-        Self::Mono,
-        Self::Sepia,
-    ];
+    pub const ALL: [Self; 11] =
+        [Self::Warm, Self::Cool, Self::Golden, Self::Bright, Self::Vivid, Self::Soft, Self::Cinema, Self::Contrast, Self::Night, Self::Mono, Self::Sepia];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -281,29 +270,89 @@ pub enum Edit {
     Angles(Vec<Shot>),
     SpeechFrom(String),
     Remove(Vec<Range>),
-    Title { text: String, at: Range, place: Place },
+    Title {
+        text: String,
+        at: Range,
+        place: Place,
+    },
     Captions(Captions),
     /// New words, time or place for a title that is in the film.
-    ChangeTitle { clip: String, text: Option<String>, at: Option<Range>, place: Option<Place> },
+    ChangeTitle {
+        clip: String,
+        text: Option<String>,
+        at: Option<Range>,
+        place: Option<Place>,
+    },
     /// Words that appear as they are spoken, in place of the picture.
-    MovingWords { at: Vec<Range>, ground: Ground, accent: [u8; 3], big: Vec<String> },
+    MovingWords {
+        at: Vec<Range>,
+        ground: Ground,
+        accent: [u8; 3],
+        big: Vec<String>,
+    },
     /// `x` and `y` are where to zoom to, 0 to 1 of the frame.
-    Zoom { at: Range, percent: f64, x: f64, y: f64, slow: bool },
-    Speed { at: Range, percent: f64 },
+    Zoom {
+        at: Range,
+        percent: f64,
+        x: f64,
+        y: f64,
+        slow: bool,
+    },
+    Speed {
+        at: Range,
+        percent: f64,
+    },
     /// With no range, the whole film.
-    Look { look: Look, percent: f64, at: Option<Range> },
-    Shape { shape: Shape, keep: Vec<Keep> },
+    Look {
+        look: Look,
+        percent: f64,
+        at: Option<Range>,
+    },
+    Shape {
+        shape: Shape,
+        keep: Vec<Keep>,
+    },
     /// Take a stretch of the film to where `to` is.
-    Move { from: Range, to: f64 },
+    Move {
+        from: Range,
+        to: f64,
+    },
     /// Clips taken off the film without closing a gap.
-    TakeOut { clips: Vec<String>, captions: bool },
-    AddSound { clip: String, at: Range, db: f64 },
-    AddPicture { clip: String, at: Range },
-    EffectSound { kind: sounds::Kind, at: Range },
-    MusicUnder { clip: String, db: f64, fade: f64 },
-    Volume { clip: String, db: f64 },
-    Fade { edge: Edge, lane: Lane, seconds: f64 },
-    Dissolve { at: f64, seconds: f64 },
+    TakeOut {
+        clips: Vec<String>,
+        captions: bool,
+    },
+    AddSound {
+        clip: String,
+        at: Range,
+        db: f64,
+    },
+    AddPicture {
+        clip: String,
+        at: Range,
+    },
+    EffectSound {
+        kind: sounds::Kind,
+        at: Range,
+    },
+    MusicUnder {
+        clip: String,
+        db: f64,
+        fade: f64,
+    },
+    Volume {
+        clip: String,
+        db: f64,
+    },
+    Fade {
+        edge: Edge,
+        lane: Lane,
+        seconds: f64,
+    },
+    Dissolve {
+        at: f64,
+        seconds: f64,
+    },
 }
 
 impl Edit {
@@ -438,8 +487,7 @@ struct RawReply {
 #[derive(Deserialize)]
 struct RawExport {
     format: String,
-    #[serde(default)]
-    lines: f64,
+    lines: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -531,7 +579,7 @@ pub fn read(text: &str, film: &Material) -> Result<Reply, Error> {
     reply.export = raw.export.and_then(|e| {
         let format = Format::ALL.into_iter().find(|f| f.id() == e.format)?;
         // encoders want even sides
-        let lines = (format.picture() && e.lines.is_finite() && e.lines >= 1.0).then(|| (e.lines.clamp(144.0, 2160.0) / 2.0).round() as u32 * 2);
+        let lines = e.lines.filter(|l| format.picture() && l.is_finite() && *l >= 1.0).map(|l| (l.clamp(144.0, 2160.0) / 2.0).round() as u32 * 2);
         Some(Export { format, lines })
     });
     if reply.say.is_empty() && reply.changes.is_empty() && reply.make.is_empty() && reply.export.is_none() {

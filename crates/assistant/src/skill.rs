@@ -77,10 +77,10 @@ fn field(head: &str, key: &str) -> String {
     if folded {
         return more.collect::<Vec<_>>().join(" ").trim().to_owned();
     }
-    if first.starts_with('"') {
-        if let Ok(s) = serde_json::from_str::<String>(first) {
-            return s.trim().to_owned();
-        }
+    if first.starts_with('"')
+        && let Ok(s) = serde_json::from_str::<String>(first)
+    {
+        return s.trim().to_owned();
     }
     let whole = std::iter::once(first).chain(more).collect::<Vec<_>>().join(" ");
     let inner = ['"', '\''].iter().find_map(|q| whole.strip_prefix(*q)?.strip_suffix(*q));
