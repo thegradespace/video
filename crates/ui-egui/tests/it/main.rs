@@ -24,6 +24,7 @@ mod engine_toast_ui;
 mod escape_drag_ui;
 mod essential_sound_ui;
 mod every_button_ui;
+mod explainer_ui;
 mod export_menu_ui;
 mod export_missing_ui;
 mod export_ui;

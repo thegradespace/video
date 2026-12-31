@@ -42,6 +42,11 @@ pub struct Explainer {
     pub music: Option<(PathBuf, f64)>,
 }
 
+/// The storyboard kept in the project.
+pub fn story(s: &Session) -> Option<filmcraft_assistant::explainer::Story> {
+    serde_json::from_str(&s.project.storyboard).ok()
+}
+
 fn other(text: &str) -> EngineError {
     EngineError::Other(text.into())
 }

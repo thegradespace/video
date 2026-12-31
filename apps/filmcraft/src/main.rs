@@ -45,6 +45,8 @@ mod native_color;
 #[cfg(target_os = "macos")]
 mod native_menu;
 mod nightly_session;
+#[cfg(target_os = "macos")]
+mod pages;
 mod process_identity;
 mod profile_root;
 mod window_raise;
@@ -613,6 +615,10 @@ fn app_creator(
             app.dialog = None;
         }
         app.integrated_titlebar = cfg!(target_os = "macos");
+        #[cfg(target_os = "macos")]
+        {
+            app.hooks.pages = Some(std::rc::Rc::new(pages::WebPages));
+        }
         if let Some(rs) = cc.wgpu_render_state.clone()
             && std::env::var_os("FILMCRAFT_CPU_COMPOSITE").is_none()
         {

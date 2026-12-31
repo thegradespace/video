@@ -30,6 +30,7 @@ use filmcraft_time::Tick;
 use super::generate;
 use crate::FilmcraftApp;
 
+mod board;
 pub mod marks;
 mod view;
 
@@ -54,6 +55,8 @@ enum Outcome {
     NoEars(u64),
     Downloaded,
     Answered(Reply, Vec<Option<String>>),
+    /// A storyboard, or questions about one.
+    Drafted(filmcraft_assistant::explainer::Drafted),
     Made(Done),
 }
 
@@ -134,6 +137,7 @@ enum Stage {
         dollars: f64,
     },
     Answer(Box<Answer>),
+    Board(board::Sketch),
 }
 
 /// The request being worked on or answered.
@@ -142,6 +146,8 @@ struct Now {
     /// Things made before it was asked show above it.
     id: u64,
     asked: String,
+    /// It is about a storyboard, not the open film.
+    board: bool,
     stage: Stage,
 }
 
@@ -200,7 +206,15 @@ impl AssistantUi {
 
     /// Put the current request away, with what came of it.
     fn fold(&mut self) {
-        let Some(Now { asked, stage: Stage::Answer(a), .. }) = self.now.take() else { return };
+        let (asked, a) = match self.now.take() {
+            Some(Now { asked, stage: Stage::Answer(a), .. }) => (asked, a),
+            Some(Now { asked, stage: Stage::Board(b), .. }) => {
+                let turn = Turn { asked: asked.clone(), answered: format!("(About a separate explainer film.) {}", b.say) };
+                self.past.push(Past { turn, asked, said: b.say, outcome: String::new() });
+                return;
+            }
+            _ => return,
+        };
         let taken: Vec<&str> = a.reply.changes.iter().zip(&a.rows).filter(|(_, r)| r.ticked).map(|(c, _)| c.title.as_str()).collect();
         let all: Vec<&str> = a.reply.changes.iter().map(|c| c.title.as_str()).collect();
         let mut answered = a.reply.say.clone();
@@ -312,15 +326,16 @@ fn ask(app: &mut FilmcraftApp, ctx: &egui::Context, text: &str) {
         app.ui.assistant.say(false, tl!("Say what to change first."));
         return;
     }
+    let board = board::takes(app, &text);
     let id = app.ui.generate.next();
     let d = &mut app.ui.assistant;
     d.fold();
     d.message = None;
     d.scroll = true;
     d.draft.clear();
-    d.now = Some(Now { id, asked: text, stage: Stage::Look });
+    d.now = Some(Now { id, asked: text, board, stage: Stage::Look });
     match key(app) {
-        Ok(Some(_)) => look(app, ctx),
+        Ok(Some(_)) => go_on(app, ctx),
         Ok(None) => stage(app, Stage::Key),
         Err(e) => {
             stage(app, Stage::Key);
@@ -329,9 +344,19 @@ fn ask(app: &mut FilmcraftApp, ctx: &egui::Context, text: &str) {
     }
 }
 
+/// Take the request further once there is a key.
+fn go_on(app: &mut FilmcraftApp, ctx: &egui::Context) {
+    if board::now(app) { board::go_on(app, ctx) } else { look(app, ctx) }
+}
+
 /// The key, read only when the user asked for something.
-fn key(app: &FilmcraftApp) -> Result<Option<Secret>, String> {
+pub(super) fn key(app: &FilmcraftApp) -> Result<Option<Secret>, String> {
     if app.ui.assistant.talk.is_some() { Ok(Some(Secret::new("test"))) } else { keys::read() }
+}
+
+/// Who the requests go to.
+pub(super) fn talk(app: &FilmcraftApp) -> Arc<dyn Transport> {
+    app.ui.assistant.talk.clone().unwrap_or_else(|| Arc::new(Live))
 }
 
 fn stage(app: &mut FilmcraftApp, stage: Stage) {
@@ -418,6 +443,9 @@ fn prompt(d: &AssistantUi, study: &Study) -> filmcraft_assistant::Prompt {
 
 /// Send the request, then try the answer's changes on a copy.
 fn send(app: &mut FilmcraftApp, ctx: &egui::Context) {
+    if board::now(app) {
+        return board::send(app, ctx);
+    }
     if !fits(app) {
         // edited while the question was open: what was read is no longer the film
         look(app, ctx);
@@ -430,7 +458,7 @@ fn send(app: &mut FilmcraftApp, ctx: &egui::Context) {
         Err(e) => return app.ui.assistant.say(false, format!("The keychain could not be read: {e}")),
     };
     let prompt = prompt(&app.ui.assistant, &study);
-    let talk = app.ui.assistant.talk.clone().unwrap_or_else(|| Arc::new(Live));
+    let talk = talk(app);
     let study = study.fork();
     begin(app, ctx, Doing::Send, false, move |r| {
         let reply = filmcraft_assistant::ask(talk.as_ref(), Some(&key), study.material(), &prompt).map_err(|e| e.message().to_owned())?;
@@ -600,6 +628,7 @@ fn poll(app: &mut FilmcraftApp, ctx: &egui::Context) {
             let offers = vec![Offer { ticked: true, ..Offer::default() }; reply.make.len()];
             stage(app, Stage::Answer(Box::new(Answer { reply, rows, offers, picks, shown: Shown::Suggested, count: 0, dollars })));
         }
+        Ok(Outcome::Drafted(d)) => board::drafted(app, d),
         Ok(Outcome::Made(done)) => land(app, &done, work.preview),
         Err(e) => {
             // the request goes back to the box when there is nothing on show it belongs to
@@ -617,6 +646,9 @@ fn stop(app: &mut FilmcraftApp) {
     match work.at().0 {
         Doing::Look(_) => give_back(app),
         Doing::Send | Doing::Try => {
+            if board::now(app) {
+                give_back(app);
+            }
             app.ui.assistant.say(false, tl!("Stopped. Claude may still charge for what was sent."));
         }
         Doing::Download | Doing::Make => {}
@@ -624,7 +656,12 @@ fn stop(app: &mut FilmcraftApp) {
 }
 
 /// The user's answers to the questions, as the next request.
-fn answers(a: &Answer) -> String {
-    let lines = a.reply.questions.iter().zip(&a.picks);
-    lines.map(|(q, p)| format!("{} {}", q.question, if p.trim().is_empty() { tl!("You decide.") } else { p.trim() })).collect::<Vec<_>>().join("\n")
+fn answers(now: &Now) -> Option<String> {
+    let (questions, picks) = match &now.stage {
+        Stage::Answer(a) => (&a.reply.questions, &a.picks),
+        Stage::Board(b) => (&b.questions, &b.picks),
+        _ => return None,
+    };
+    let lines = questions.iter().zip(picks);
+    Some(lines.map(|(q, p)| format!("{} {}", q.question, if p.trim().is_empty() { tl!("You decide.") } else { p.trim() })).collect::<Vec<_>>().join("\n"))
 }

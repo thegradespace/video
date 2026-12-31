@@ -38,6 +38,8 @@ pub enum PanelKind {
     TextToSpeech,
     Generate,
     Assistant,
+    /// Gradespace Video: the scenes of an explainer.
+    Storyboard,
     Properties,
     Text,
     Script,
@@ -49,7 +51,7 @@ pub enum PanelKind {
 }
 
 impl PanelKind {
-    pub const ALL: [PanelKind; 32] = [
+    pub const ALL: [PanelKind; 33] = [
         PanelKind::Project,
         PanelKind::MediaBrowser,
         PanelKind::Libraries,
@@ -74,6 +76,7 @@ impl PanelKind {
         PanelKind::TextToSpeech,
         PanelKind::Generate,
         PanelKind::Assistant,
+        PanelKind::Storyboard,
         PanelKind::Properties,
         PanelKind::Text,
         PanelKind::Script,
@@ -109,6 +112,7 @@ impl PanelKind {
             PanelKind::TextToSpeech => "Text to Speech",
             PanelKind::Generate => "Maps",
             PanelKind::Assistant => "Assistant",
+            PanelKind::Storyboard => "Storyboard",
             PanelKind::Properties => "Properties",
             PanelKind::Text => "Text",
             PanelKind::Script => "Script",
@@ -197,9 +201,9 @@ fn vsplit(size: SplitSize, a: Node<PanelKind>, b: Node<PanelKind>) -> Node<Panel
 pub const LAYOUTS: [&str; 3] = ["Studio", "Classic", "Focus"];
 
 /// The side menu's pages: each is a workspace of its own, laid out for one kind of work. The rest are for editing.
-pub const PAGES: [&str; 8] = ["Media", "Titles", "Captions and Graphics", "Audio", "Effects", "Color", "Generate", "Assistant"];
+pub const PAGES: [&str; 9] = ["Media", "Titles", "Captions and Graphics", "Audio", "Effects", "Color", "Generate", "Assistant", "Storyboard"];
 
-pub const WORKSPACES: [&str; 18] = [
+pub const WORKSPACES: [&str; 19] = [
     "Studio",
     "Classic",
     "Focus",
@@ -207,6 +211,7 @@ pub const WORKSPACES: [&str; 18] = [
     "Titles",
     "Generate",
     "Assistant",
+    "Storyboard",
     "Editing",
     "Assembly",
     "Color",
@@ -867,6 +872,8 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
         "Assistant" => {
             hsplit(SplitSize::FixedSecond(CHAT_WIDTH), vsplit(Ratio(0.55), tabs(&[Program, Source], 0), timeline()), tabs(&[Assistant, Properties], 0))
         }
+        // The scenes of an explainer, and the chat it is asked for in.
+        "Storyboard" => hsplit(SplitSize::FixedSecond(CHAT_WIDTH), tabs(&[Storyboard], 0), tabs(&[Assistant, Properties], 0)),
         "Script" => vsplit(
             Ratio(0.76),
             hsplit(Ratio(0.67), tabs(&[Script], 0), vsplit(Ratio(0.58), tabs(&[Source, Program, Text], 0), tabs(&[Project, MediaBrowser], 0))),

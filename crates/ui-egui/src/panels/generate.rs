@@ -297,6 +297,10 @@ impl Default for GenerateUi {
 }
 
 impl GenerateUi {
+    /// The voices of the user's ElevenLabs account, once they were asked for.
+    pub fn voices(&self) -> &[Voice] {
+        &self.voices
+    }
     /// A number not used before, for a request or something being made.
     pub(super) fn next(&mut self) -> u64 {
         self.last += 1;
@@ -587,7 +591,7 @@ pub(super) fn need_key(app: &mut FilmcraftApp, provider: Provider) -> Result<Sec
     read_key(app, provider).inspect_err(|_| open_keys(app))
 }
 
-fn net(app: &FilmcraftApp) -> Net {
+pub(super) fn net(app: &FilmcraftApp) -> Net {
     app.ui.generate.talk.clone().unwrap_or_else(|| Net { to: Arc::new(Https::default()), folder: folder() })
 }
 
@@ -991,6 +995,16 @@ fn music_fields(d: &mut GenerateUi, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     note(ui, t, tl!("Music without singing. It usually comes in two takes."));
 }
 
+/// The button that asks ElevenLabs which voices the user has.
+pub(super) fn list_voices(d: &GenerateUi, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+    if d.listing.is_some() {
+        ui.spinner();
+        return;
+    }
+    let r = ui.button(tl!("Show my ElevenLabs voices"));
+    cx.on(ui, "loadVoices", &r, "Show my ElevenLabs voices", || Action::LoadVoices);
+}
+
 /// The voice that reads, from the user's own list.
 pub(super) fn voice_field(d: &mut GenerateUi, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     let t = &cx.t.clone();
@@ -999,12 +1013,7 @@ pub(super) fn voice_field(d: &mut GenerateUi, ui: &mut egui::Ui, cx: &mut Cx<'_>
         if !d.voice_name.is_empty() {
             note(ui, t, &d.voice_name);
         }
-        if d.listing.is_some() {
-            ui.spinner();
-            return;
-        }
-        let r = ui.button(tl!("Show my ElevenLabs voices"));
-        cx.on(ui, "loadVoices", &r, "Show my ElevenLabs voices", || Action::LoadVoices);
+        list_voices(d, ui, cx);
         return;
     }
     let shown = if d.voice_name.is_empty() { tl!("Choose a voice") } else { &d.voice_name }.to_owned();

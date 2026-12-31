@@ -18,12 +18,19 @@ pub struct Live;
 
 impl Transport for Live {
     fn send(&self, key: &Secret, prompt: &Prompt, stills: &[Still]) -> Result<String, Error> {
+        self.measured(key, prompt, stills).map(|(text, _)| text)
+    }
+}
+
+impl Live {
+    /// The reply, and how many tokens Claude wrote for it, thinking included.
+    pub fn measured(&self, key: &Secret, prompt: &Prompt, stills: &[Still]) -> Result<(String, i64), Error> {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|_| Error::Network)?;
         runtime.block_on(request(key, prompt, stills))
     }
 }
 
-async fn request(key: &Secret, prompt: &Prompt, stills: &[Still]) -> Result<String, Error> {
+async fn request(key: &Secret, prompt: &Prompt, stills: &[Still]) -> Result<(String, i64), Error> {
     let client = anthropic::Client::builder().api_key(key.expose()).build().map_err(|_| Error::Network)?;
     let mut content: Vec<BetaContentBlockParam> = vec![BetaContentBlockParam::text(prompt.film.as_str())];
     for still in stills {
@@ -44,7 +51,7 @@ async fn request(key: &Secret, prompt: &Prompt, stills: &[Still]) -> Result<Stri
         Some("max_tokens" | "model_context_window_exceeded") => Err(Error::CutOff),
         // the reply does not follow the schema and must not be used
         Some("schema_enforcement_failed") => Err(Error::BadReply("schema".into())),
-        _ => Ok(message.text()),
+        _ => Ok((message.text(), message.usage.output_tokens)),
     }
 }
 

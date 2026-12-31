@@ -49,6 +49,16 @@ pub enum Drawn {
     Faults(Vec<String>),
 }
 
+/// A small picture of a film being drawn.
+#[derive(Clone, Debug)]
+pub struct Seen {
+    /// Which picture of the film it is.
+    pub at: u64,
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Arc<Vec<u8>>,
+}
+
 /// Draws pages. The desktop app has one where the system can do it.
 pub trait Pages {
     fn draw(&self, order: Order) -> Result<Box<dyn Drawing>, String>;
@@ -60,6 +70,10 @@ pub trait Drawing {
     fn poll(&mut self) -> Option<Result<Drawn, String>>;
     /// How much is drawn, 0 to 1.
     fn part(&self) -> f32;
+    /// A small picture of how it looks now.
+    fn seen(&self) -> Option<Seen> {
+        None
+    }
 }
 
 /// Who reads the words.
@@ -113,6 +127,8 @@ pub struct Kept {
     takes: HashMap<String, Take>,
     pages: HashMap<String, String>,
     films: HashMap<String, PathBuf>,
+    /// A picture from the later part of each film, to know it by.
+    faces: HashMap<String, Seen>,
 }
 
 /// How far a scene is.
@@ -134,6 +150,7 @@ struct Scene {
     /// The page and what was the matter with it, when it is asked for again.
     wrong: Option<(String, Vec<String>)>,
     film: Option<PathBuf>,
+    seen: Option<Seen>,
 }
 
 enum Event {
@@ -257,7 +274,7 @@ impl Maker {
     pub fn new(plan: Plan, pages: Rc<dyn Pages>, kept: Kept, ctx: &egui::Context) -> Result<Self, String> {
         std::fs::create_dir_all(&plan.folder).map_err(|e| format!("The folder for the scenes could not be made: {e}"))?;
         let (tell, events) = channel();
-        let blank = |_: &script::Scene| Scene { at: At::Voice, take: None, wrong: None, film: None };
+        let blank = |_: &script::Scene| Scene { at: At::Voice, take: None, wrong: None, film: None, seen: None };
         let scenes = plan.board.scenes.iter().map(blank).collect();
         let mut maker = Self { plan, pages, scenes, drawing: None, writing: 0, stop: Arc::default(), events, tell, ctx: ctx.clone(), kept };
         maker.kept.takes.retain(|_, t| t.file.as_ref().is_none_or(|f| f.exists()));
@@ -339,6 +356,7 @@ impl Maker {
         let key = self.page_key(n, size);
         let film = self.kept.films.get(&key).cloned();
         let written = self.kept.pages.contains_key(&key);
+        let seen = self.kept.faces.get(&key).cloned();
         if let Some(scene) = self.scenes.get_mut(n) {
             scene.at = if film.is_some() {
                 At::Done
@@ -348,6 +366,7 @@ impl Maker {
                 At::Write(false)
             };
             scene.film = film;
+            scene.seen = seen;
         }
     }
 
@@ -395,13 +414,30 @@ impl Maker {
         }
     }
 
+    /// Take in how far the drawing of scene `n` is and how it looks.
+    fn look(&mut self, n: usize, drawing: &dyn Drawing) {
+        let key = self.timed(n).map(|(size, _)| self.page_key(n, size));
+        let (part, seen) = (drawing.part(), drawing.seen());
+        if let (Some(key), Some(seen)) = (key, &seen)
+            && part < 0.75
+        {
+            self.kept.faces.insert(key, seen.clone());
+        }
+        if let Some(s) = self.scenes.get_mut(n) {
+            s.at = At::Draw(Some(part));
+            s.seen = seen.or(s.seen.take());
+        }
+    }
+
     fn drawn(&mut self, n: usize, outcome: Result<Drawn, String>) {
         let Some((size, _)) = self.timed(n) else { return };
         let key = self.page_key(n, size);
         match outcome {
             Ok(Drawn::Film(path)) => {
+                let seen = self.kept.faces.get(&key).cloned();
                 self.kept.films.insert(key, path.clone());
                 if let Some(s) = self.scenes.get_mut(n) {
+                    s.seen = seen.or(s.seen.take());
                     s.film = Some(path);
                     s.at = At::Done;
                 }
@@ -452,9 +488,7 @@ impl Maker {
             match drawing.poll() {
                 Some(outcome) => self.drawn(n, outcome),
                 None => {
-                    if let Some(s) = self.scenes.get_mut(n) {
-                        s.at = At::Draw(Some(drawing.part()));
-                    }
+                    self.look(n, drawing.as_ref());
                     self.drawing = Some((n, drawing));
                 }
             }
@@ -470,6 +504,11 @@ impl Maker {
     /// How far each scene is.
     pub fn scenes(&self) -> impl Iterator<Item = &At> {
         self.scenes.iter().map(|s| &s.at)
+    }
+
+    /// The newest small picture of each scene that has one.
+    pub fn seen(&self) -> impl Iterator<Item = (usize, &Seen)> {
+        self.scenes.iter().enumerate().filter_map(|(n, s)| s.seen.as_ref().map(|seen| (n, seen)))
     }
 
     /// The finished film, for [`filmcraft_engine::explainer::land`]; none while a scene is missing.

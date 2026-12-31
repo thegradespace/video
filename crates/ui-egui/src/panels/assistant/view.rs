@@ -4,13 +4,14 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use egui::{Align, Color32, Frame, Rect, RichText, Stroke, pos2, vec2};
-use filmcraft_assistant::{Edit, Making, Secret, What, Wish, keys};
+use filmcraft_assistant::{Edit, Making, Question, Secret, What, Wish, keys};
 use filmcraft_engine::assistant::{Step, Study};
 use filmcraft_time::Tick;
 
-use super::{Answer, AssistantUi, Doing, Now, Offer, Shown, Stage};
+use super::{Answer, AssistantUi, Doing, Now, Offer, Shown, Stage, board};
 use crate::FilmcraftApp;
 use crate::icons::{self, Icon};
+use crate::panels::explainer;
 use crate::panels::generate::{self, GenerateUi, button, card, clock, heading, main_button, message, note};
 use crate::theme::Tokens;
 
@@ -23,6 +24,7 @@ enum Action {
     Stop,
     Send,
     Back,
+    Explain,
     Download,
     Deaf,
     Go(f64),
@@ -39,19 +41,22 @@ enum Action {
 }
 
 /// What the parts of the panel share: colours, the control register, and what was clicked.
-struct Cx<'a> {
-    t: Tokens,
+pub(super) struct Cx<'a> {
+    pub(super) t: Tokens,
     action: Option<Action>,
+    pub(super) board: Option<board::Action>,
     /// The suggestions are about the film as it is.
     fits: bool,
     busy: bool,
     /// The same for what makes new things.
-    make: generate::Cx<'a>,
+    pub(super) make: generate::Cx<'a>,
+    /// The Storyboard page is on show.
+    pub(super) page: bool,
 }
 
 impl Cx<'_> {
     /// Registers a control for automation, cut to the part in view.
-    fn seen(&mut self, ui: &egui::Ui, id: &str, r: &egui::Response, label: &str) {
+    pub(super) fn seen(&mut self, ui: &egui::Ui, id: &str, r: &egui::Response, label: &str) {
         self.make.auto.add(&format!("assistant.{id}"), r.rect.intersect(ui.clip_rect()), label);
     }
 }
@@ -104,9 +109,13 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let shots = generate::making::faces(app, ui.ctx());
     let film = generate::Film::of(app);
     let cameras = app.session.active_sequence().is_some_and(|q| q.video_tracks.iter().filter(|t| !t.items.is_empty()).count() > 1);
+    let page = explainer::on_page(app);
+    let summary = explainer::summary(app);
+    let voices = summary.as_ref().filter(|s| page && !s.making).map(|_| board::voices(app)).unwrap_or_default();
     let d = &mut app.ui.assistant;
     let g = &mut app.ui.generate;
-    let mut cx = Cx { t, action: None, fits, busy: d.work.is_some(), make: generate::Cx { t, auto: &mut app.auto, film, action: None } };
+    let e = &mut app.ui.explainer;
+    let mut cx = Cx { t, action: None, board: None, page, fits, busy: d.work.is_some(), make: generate::Cx { t, auto: &mut app.auto, film, action: None } };
     let body = Rect::from_min_max(pos2(rect.min.x + PAD, rect.min.y + 10.0), pos2(rect.max.x - PAD, rect.max.y - 8.0));
     // the box to type in stays in view: as high as it was last drawn, but never most of the panel
     let foot_id = egui::Id::unique("assistant-foot-height");
@@ -119,6 +128,11 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         ui.set_max_width(ui.available_width() - 8.0);
         clear_outlines(ui, &t);
         conversation(d, g, &shots, held, ui, &mut cx);
+        // Claude's questions come first
+        let asking = matches!(&d.now, Some(Now { stage: Stage::Board(b), .. }) if !b.questions.is_empty());
+        if let Some(s) = summary.as_ref().filter(|_| !asking) {
+            board::card(s, &voices, e, g, ui, &mut cx);
+        }
         generate::making_part(g, ui, &mut cx.make);
         generate::unfetched(g, ui, &mut cx.make);
         if let Some(m) = g.message.as_ref().filter(|_| !g.form) {
@@ -140,7 +154,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         ui.data_mut(|d| d.insert_temp(foot_id, wanted));
         ui.ctx().request_repaint();
     }
-    let (action, make) = (cx.action, cx.make.action);
+    let (action, make, board) = (cx.action, cx.make.action, cx.board);
+    if let Some(board) = board {
+        board::act(app, ui.ctx(), board);
+    }
     if let Some(action) = make {
         generate::act(app, ui.ctx(), action);
     }
@@ -155,15 +172,17 @@ fn conversation(d: &mut AssistantUi, g: &mut GenerateUi, shots: &generate::makin
         cameras_row(&d.faces, ui, t);
     }
     if d.past.is_empty() && d.now.is_none() {
-        ui.label(RichText::new(tl!("What should change in this film?")).font(Tokens::semibold(15.0)).color(t.text));
+        let title = if cx.page { tl!("What should it explain?") } else { tl!("What should change in this film?") };
+        ui.label(RichText::new(title).font(Tokens::semibold(15.0)).color(t.text));
         ui.add_space(4.0);
-        note(
-            ui,
-            t,
+        let about = if cx.page {
+            tl!("A question, a topic or a website. Say how long it should be and who it is for, if that matters.")
+        } else {
             tl!(
                 "It can line up cameras that filmed the same thing, cut to whoever is speaking, cut pauses, add titles, captions, risers and fades, and make new shots, music and voices. You choose what goes in."
-            ),
-        );
+            )
+        };
+        note(ui, t, about);
         ui.add_space(10.0);
     }
     for p in &d.past {
@@ -186,7 +205,8 @@ fn conversation(d: &mut AssistantUi, g: &mut GenerateUi, shots: &generate::makin
         if std::mem::take(&mut d.scroll) {
             ui.scroll_to_rect(Rect::from_min_size(top, vec2(1.0, ui.clip_rect().height())), Some(Align::Min));
         }
-        stage(now, &mut d.typed_key, study.as_deref(), work, ui, cx);
+        let board = now.board;
+        stage(now, board, &mut d.typed_key, study.as_deref(), work, ui, cx);
         if let (Stage::Answer(a), None) = (&mut now.stage, work)
             && !a.reply.make.is_empty()
         {
@@ -199,7 +219,7 @@ fn conversation(d: &mut AssistantUi, g: &mut GenerateUi, shots: &generate::makin
     }
 }
 
-fn stage(now: &mut Now, typed: &mut String, study: Option<&Study>, work: Option<(Doing, f64)>, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+fn stage(now: &mut Now, board: bool, typed: &mut String, study: Option<&Study>, work: Option<(Doing, f64)>, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     let t = &cx.t.clone();
     if let Some(work) = work {
         if let Stage::Answer(a) = &mut now.stage {
@@ -246,10 +266,14 @@ fn stage(now: &mut Now, typed: &mut String, study: Option<&Study>, work: Option<
         Stage::Confirm { words, stills, dollars } => card(ui, t, |ui| {
             ui.label(RichText::new(tl!("Send this to Claude?")).font(Tokens::semibold(13.5)).color(t.text));
             ui.add_space(2.0);
-            let what = tlf!("{words} spoken words and {stills} still pictures, with the names of your clips.", words = *words, stills = *stills);
+            let what = if board {
+                tlf!("Your {words} words, and the storyboard if there is one. Nothing from your film.", words = *words)
+            } else {
+                tlf!("{words} spoken words and {stills} still pictures, with the names of your clips.", words = *words, stills = *stills)
+            };
             ui.label(RichText::new(what).size(13.0).color(t.text));
             ui.label(RichText::new(tlf!("About ${cost} on your Claude account.", cost = format!("{:.2}", dollars.max(0.01)))).size(13.0).color(t.text));
-            if let Some(why) = study.and_then(|s| s.material().no_words.as_ref()) {
+            if let Some(why) = study.filter(|_| !board).and_then(|s| s.material().no_words.as_ref()) {
                 note(ui, t, &tlf!("The words are missing: {why}.", why = why));
             }
             ui.add_space(4.0);
@@ -266,6 +290,15 @@ fn stage(now: &mut Now, typed: &mut String, study: Option<&Study>, work: Option<
             });
         }),
         Stage::Answer(a) => answer(a, study, ui, cx),
+        Stage::Board(b) => {
+            if !b.say.is_empty() {
+                ui.label(RichText::new(&b.say).size(13.0).color(t.text));
+                ui.add_space(8.0);
+            }
+            if !b.questions.is_empty() {
+                questions(&b.questions, &mut b.picks, ui, cx);
+            }
+        }
     }
 }
 
@@ -319,7 +352,7 @@ fn answer(a: &mut Answer, study: Option<&Study>, ui: &mut egui::Ui, cx: &mut Cx<
         ui.add_space(8.0);
     }
     if !a.reply.questions.is_empty() {
-        questions(a, ui, cx);
+        questions(&a.reply.questions, &mut a.picks, ui, cx);
         return;
     }
     let lined = study.and_then(|s| s.lined_up());
@@ -347,11 +380,11 @@ fn answer(a: &mut Answer, study: Option<&Study>, ui: &mut egui::Ui, cx: &mut Cx<
     }
 }
 
-fn questions(a: &mut Answer, ui: &mut egui::Ui, cx: &mut Cx<'_>) {
+fn questions(asked: &[Question], picks: &mut [String], ui: &mut egui::Ui, cx: &mut Cx<'_>) {
     let t = &cx.t.clone();
     card(ui, t, |ui| {
         ui.label(RichText::new(tl!("A few questions first")).font(Tokens::semibold(13.5)).color(t.text));
-        for (n, (q, pick)) in a.reply.questions.iter().zip(&mut a.picks).enumerate() {
+        for (n, (q, pick)) in asked.iter().zip(picks).enumerate() {
             heading(ui, t, &q.question);
             ui.add_enabled_ui(!cx.busy, |ui| {
                 for (i, option) in q.options.iter().enumerate() {
@@ -687,9 +720,21 @@ fn composer(d: &mut AssistantUi, g: &mut GenerateUi, ui: &mut egui::Ui, cameras:
     let free = d.work.is_none() && !preview && !waiting;
     ui.add_enabled_ui(free, |ui| {
         if d.draft.is_empty() {
-            let ideas = [tl!("Cut the pauses"), tl!("Add captions"), tl!("Add soft music"), tl!("Cut to whoever is speaking")];
+            let ideas = if cx.page {
+                [tl!("Why is the sky blue?"), tl!("Make it shorter"), tl!("Use simpler words"), ""]
+            } else {
+                [tl!("Cut the pauses"), tl!("Add captions"), tl!("Add soft music"), tl!("Cut to whoever is speaking")]
+            };
             ui.horizontal_wrapped(|ui| {
-                for (n, idea) in ideas.into_iter().enumerate().filter(|(n, _)| *n < 3 || cameras) {
+                if !cx.page {
+                    let idea = tl!("Explain something");
+                    let r = ui.add(egui::Button::new(RichText::new(idea).size(12.0).color(t.text)).corner_radius(12.0).stroke(Stroke::new(1.0, t.text_dim)));
+                    cx.seen(ui, "explain", &r, idea);
+                    if r.clicked() {
+                        cx.action = Some(Action::Explain);
+                    }
+                }
+                for (n, idea) in ideas.into_iter().enumerate().filter(|(n, idea)| !idea.is_empty() && (*n < 3 || cameras)) {
                     let r = ui.add(egui::Button::new(RichText::new(idea).size(12.0).color(t.text)).corner_radius(12.0).stroke(Stroke::new(1.0, t.text_dim)));
                     cx.seen(ui, &format!("suggest.{n}"), &r, idea);
                     if r.clicked() {
@@ -699,7 +744,7 @@ fn composer(d: &mut AssistantUi, g: &mut GenerateUi, ui: &mut egui::Ui, cameras:
             });
             ui.add_space(6.0);
         }
-        let hint = tl!("Say what to change or make…");
+        let hint = if cx.page { tl!("Say what to explain, or what to change…") } else { tl!("Say what to change or make…") };
         // Return sends, Shift+Return starts a new line. The box has an id of its own, so that it keeps
         // the cursor when the ideas above it go at the first letter
         let line = egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter);
@@ -815,7 +860,7 @@ fn act(app: &mut FilmcraftApp, ctx: &egui::Context, action: Action) {
             super::ask(app, ctx, &text);
         }
         Action::Answer => {
-            let Some(text) = app.ui.assistant.answer().map(|a| super::answers(a)) else { return };
+            let Some(text) = app.ui.assistant.now.as_ref().and_then(super::answers) else { return };
             super::ask(app, ctx, &text);
         }
         Action::Stop => super::stop(app),
@@ -835,6 +880,7 @@ fn act(app: &mut FilmcraftApp, ctx: &egui::Context, action: Action) {
             app.ui.assistant.deaf = true;
             super::look(app, ctx);
         }
+        Action::Explain => explainer::open_page(app),
         Action::Go(seconds) => app.session.set_playhead(Tick::from_seconds_f64(seconds)),
         Action::Make { preview } => super::make(app, ctx, preview),
         Action::Keep => {
@@ -857,7 +903,7 @@ fn act(app: &mut FilmcraftApp, ctx: &egui::Context, action: Action) {
                     app.ui.assistant.saved = Some(true);
                     app.ui.assistant.say(true, tl!("Claude key saved in the keychain."));
                     if matches!(app.ui.assistant.now, Some(Now { stage: Stage::Key, .. })) {
-                        super::look(app, ctx);
+                        super::go_on(app, ctx);
                     }
                 }
                 Err(e) => app.ui.assistant.say(false, format!("The key could not be saved: {e}")),

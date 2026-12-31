@@ -108,6 +108,28 @@ fn job_outcome(app: &FilmcraftApp, id: u64) -> Option<Result<(), String>> {
 }
 
 /// Start an action: synthesize in the background (or reuse the cache), then run `cmd`.
+/// Play a short sample of `voice`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn hear(app: &mut FilmcraftApp, voice: &str) {
+    start(app, "tts.preview", json!({"sample": true, "voice": voice}), true);
+}
+
+/// Fetch the natural voices.
+pub(super) fn download(app: &mut FilmcraftApp) {
+    match app.session.execute("tts.downloadVoices", json!({})) {
+        Ok(r) => app.ui.tts.download_job = r["job"].as_u64(),
+        Err(e) => app.ui.status = e.to_string(),
+    }
+}
+
+/// How much of the natural voices has arrived, while they are fetched.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn downloading(app: &FilmcraftApp) -> Option<f32> {
+    let id = app.ui.tts.download_job?;
+    let j = app.session.jobs.iter().find(|j| j.id == id)?;
+    (!j.progress.finished.load(std::sync::atomic::Ordering::Relaxed)).then(|| j.progress.fraction())
+}
+
 fn start(app: &mut FilmcraftApp, cmd: &str, params: serde_json::Value, play: bool) {
     let mut render = params.clone();
     if let Some(o) = render.as_object_mut() {
@@ -459,10 +481,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             Action::Run(cmd, p, play) => start(app, cmd, p, play),
             Action::Download => {
                 app.ui.tts.confirm_download = false;
-                match app.session.execute("tts.downloadVoices", json!({})) {
-                    Ok(r) => app.ui.tts.download_job = r["job"].as_u64(),
-                    Err(e) => app.ui.status = e.to_string(),
-                }
+                self::download(app);
             }
             Action::CancelDownload => {
                 if let Some(id) = app.ui.tts.download_job

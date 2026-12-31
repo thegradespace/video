@@ -124,6 +124,9 @@ pub struct Project {
     /// instructions for whoever opens it next, frame numbers and the like. Schema v15.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
+    /// Gradespace Video: the storyboard of an explainer, as JSON. Builds that don't know it ignore it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub storyboard: String,
     /// Where media and proxy files were when the project was saved, by media item: the absolute
     /// path of each one the file stores relative to itself (#5568). Opening tries both, in the
     /// order Settings ▸ Media ▸ Find media picks, so a project file copied away from its media
@@ -170,6 +173,7 @@ impl Project {
             source_graphics: BTreeMap::new(),
             narrations: BTreeMap::new(),
             notes: String::new(),
+            storyboard: String::new(),
             saved_media_paths: BTreeMap::new(),
         }
     }

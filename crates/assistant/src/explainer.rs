@@ -14,6 +14,9 @@ pub const MAX_SCENES: usize = 12;
 const WORDS_A_SECOND: f64 = 2.5;
 /// Quiet at the end of a scene, in seconds.
 const REST: f64 = 0.6;
+/// What a scene and a storyboard took Claude to write, thinking included.
+const SCENE_TOKENS: f64 = 6_000.0;
+const BOARD_TOKENS: f64 = 1_500.0;
 /// Longest text of one written scene, in bytes.
 const MAX_PAGE: usize = 200_000;
 
@@ -57,6 +60,50 @@ impl Board {
     pub fn seconds(&self) -> f64 {
         self.scenes.iter().map(Scene::seconds).sum()
     }
+
+    /// Roughly what writing its animated scenes costs in US dollars: a guide for the person, not a bill.
+    pub fn dollars(&self) -> f64 {
+        let size = Size { width: 1920, height: 1080, seconds: 8.0 };
+        let drawn = self.scenes.iter().enumerate().filter(|(_, s)| s.picture == Picture::Animated);
+        drawn.filter_map(|(n, _)| scene_prompt(self, n, size, None)).map(|p| p.dollars(SCENE_TOKENS)).sum()
+    }
+}
+
+/// The shape of the film.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shape {
+    #[default]
+    Wide,
+    Upright,
+    Square,
+}
+
+impl Shape {
+    pub const ALL: [Self; 3] = [Self::Wide, Self::Upright, Self::Square];
+
+    /// Pixels across and down.
+    pub fn size(self) -> (u32, u32) {
+        match self {
+            Self::Wide => (1920, 1080),
+            Self::Upright => (1080, 1920),
+            Self::Square => (1080, 1080),
+        }
+    }
+}
+
+/// The storyboard as it is kept in the project.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Story {
+    pub board: Board,
+    #[serde(default)]
+    pub shape: Shape,
+    /// Whether the words are not shown as captions.
+    #[serde(default)]
+    pub no_captions: bool,
+    /// Everything the person asked for about it: only websites named here are opened.
+    #[serde(default)]
+    pub asked: String,
 }
 
 /// What came back when a storyboard was asked for. With questions there is no board.
@@ -131,6 +178,11 @@ pub(crate) fn scene_schema() -> Value {
 /// Text that cannot close the tag it stands in.
 fn inside(text: &str) -> String {
     text.trim().replace('<', "‹")
+}
+
+/// Roughly what a storyboard costs in US dollars.
+pub fn board_dollars(prompt: &Prompt) -> f64 {
+    prompt.dollars(BOARD_TOKENS)
 }
 
 /// Ask for a storyboard, or for changes to `board`.

@@ -530,6 +530,10 @@ pub struct UiState {
     #[cfg(not(target_arch = "wasm32"))]
     #[serde(skip)]
     pub assistant: crate::panels::assistant::AssistantUi,
+    /// Storyboard page: what is being made. The storyboard itself is in the project.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(skip)]
+    pub explainer: crate::panels::explainer::ExplainerUi,
     /// Export mode: settings, preset, destination, range, the Preset Manager and Quick Export.
     #[serde(default)]
     pub export: crate::panels::export_mode::ExportUi,
@@ -1063,6 +1067,8 @@ impl Default for UiState {
             generate: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             assistant: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            explainer: Default::default(),
             export: Default::default(),
             text_tab: captions_tab(),
             script: Default::default(),

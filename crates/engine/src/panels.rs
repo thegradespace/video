@@ -4,6 +4,7 @@
 //! |---|---|
 //! | `events.list` / `events.clear` | the Events panel: warnings and errors of commands, background jobs and the auto-save worker ([`EventLog`]) |
 //! | `metadata.get` / `metadata.set` | the Metadata panel: an item's clip and file properties; editable log fields (undoable) |
+//! | `project.setStoryboard` | the storyboard of an explainer, saved in the project (undoable) |
 //! | `project.notes` / `project.setNotes` | the Project Notes panel: free plain text saved in the project (undoable) |
 //!
 //! The Progress panel uses `jobs.list` / `jobs.cancel`; the Timecode panel and the Reference
@@ -388,6 +389,33 @@ fn notes_set(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"text": s.project.notes, "changed": changed}))
 }
 
+/// `project.setStoryboard {storyboard, merge?}`: keep an explainer's storyboard with the project, or none.
+fn storyboard_set(s: &mut Session, p: &Value) -> Result<Value> {
+    use filmcraft_assistant::explainer::Story;
+    let text = match p.get("storyboard") {
+        None | Some(Value::Null) => String::new(),
+        Some(v) => {
+            let story: Story = serde_json::from_value(v.clone()).map_err(|e| bad("project.setStoryboard", format!("not a storyboard: {e}")))?;
+            serde_json::to_string(&story).map_err(|e| bad("project.setStoryboard", e.to_string()))?
+        }
+    };
+    if text.len() > MAX_NOTES_BYTES {
+        return Err(bad("project.setStoryboard", "the storyboard is too long"));
+    }
+    let changed = s.project.storyboard != text;
+    if changed {
+        let body = |pr: &mut Project, _: &mut crate::EditorState| {
+            pr.storyboard = text;
+            Ok(())
+        };
+        match str_p(p, "merge") {
+            Some(key) => s.edit_merged("Edit Storyboard", &format!("project.storyboard:{key}"), body)?,
+            None => s.edit("Edit Storyboard", body)?,
+        }
+    }
+    Ok(json!({"changed": changed}))
+}
+
 // ------------------------------------------------------------------------------------ registry
 
 pub(crate) fn commands() -> Vec<CommandSpec> {
@@ -440,6 +468,17 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             params: r#"{"text":str,"merge":str?}"#,
             enabled: always,
             run: notes_set,
+            journal: true,
+            named: crate::commands::NamedKeys::NONE,
+        },
+        CommandSpec {
+            id: "project.setStoryboard",
+            label: "Edit Storyboard",
+            menu: &[],
+            shortcut: None,
+            params: r#"{"storyboard":{"board":{"title":str,"look":str,"scenes":[{"picture":{"kind":"animated"|"website","address":str?},"words":str,"shows":str}]},"shape":"wide|upright|square"?,"no_captions":bool?,"asked":str?}?,"merge":str?}"#,
+            enabled: always,
+            run: storyboard_set,
             journal: true,
             named: crate::commands::NamedKeys::NONE,
         },

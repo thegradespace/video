@@ -57,6 +57,9 @@ pub enum OsRequest {
 pub struct HostHooks {
     /// What the OS asked of the running app since the last frame (macOS Apple events).
     pub os_requests: Option<Box<dyn FnMut() -> Vec<OsRequest>>>,
+    /// Gradespace Video: draws an explainer's scenes, where the system can.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub pages: Option<std::rc::Rc<dyn crate::panels::explainer::maker::Pages>>,
     /// Optional native custom-color editor; presets and project palette stay in FilmCraft.
     pub pick_color: Option<crate::widgets::color_picker::NativeColorPicker>,
     pub pick_files: Option<Box<dyn FnMut(&[&str]) -> Vec<String>>>,

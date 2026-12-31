@@ -244,3 +244,24 @@ fn project_notes_refuse_bad_input() {
     assert!(s.execute("project.setNotes", json!({"text": huge})).is_err());
     assert_eq!(s.project.notes, "");
 }
+
+/// A storyboard is saved in the project file, and typing in it is one undo step.
+#[test]
+fn a_storyboard_is_kept_with_the_project() {
+    use filmcraft_assistant::explainer::{Board, Picture, Scene, Story};
+    let mut s = demo();
+    assert_eq!(crate::explainer::story(&s), None);
+    let undo0 = s.history.undo.len();
+    let mut story = Story { board: Board { title: "The moon".into(), ..Board::default() }, ..Story::default() };
+    for words in ["W", "Why", "Why does it change?"] {
+        story.board.scenes = vec![Scene { picture: Picture::Website { address: "https://example.com".into() }, words: words.into(), shows: String::new() }];
+        s.execute("project.setStoryboard", json!({"storyboard": story, "merge": "1"})).unwrap();
+    }
+    assert_eq!(s.history.undo.len(), undo0 + 1);
+    let loaded = filmcraft_format::decode(&filmcraft_format::encode(&s.project, false)).unwrap();
+    assert_eq!(loaded.project.storyboard, s.project.storyboard);
+    assert_eq!(crate::explainer::story(&s), Some(story));
+    assert!(s.execute("project.setStoryboard", json!({"storyboard": {"board": 5}})).is_err());
+    s.execute("project.setStoryboard", json!({})).unwrap();
+    assert_eq!(crate::explainer::story(&s), None);
+}

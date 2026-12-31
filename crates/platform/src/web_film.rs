@@ -23,6 +23,9 @@ const MOST_WAITING: usize = 8;
 const PATIENCE: Duration = Duration::from_secs(30);
 /// How many moments are looked at before drawing.
 const LOOKS: usize = 7;
+/// Every so many pictures a small one is kept, about this wide or high.
+const SMALL_EVERY: u64 = 10;
+const SMALL: usize = 420;
 
 /// What to draw.
 #[derive(Clone, Debug)]
@@ -44,6 +47,37 @@ pub enum Drawn {
     Film(PathBuf, Vec<String>),
     /// Not drawn, because of these.
     Faults(Vec<String>),
+}
+
+/// A small picture of the film, in 4 bytes a pixel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Small {
+    /// Which picture of the film it is.
+    pub at: u64,
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Arc<Vec<u8>>,
+}
+
+/// `p` made smaller by a whole number, each pixel the mean of those it stands for.
+fn small(at: u64, p: &Picture) -> Small {
+    let by = p.width.max(p.height).div_ceil(SMALL).max(1);
+    let (width, height) = (p.width / by, p.height / by);
+    let mut rgba = Vec::with_capacity(width * height * 4);
+    for y in 0..height {
+        for x in 0..width {
+            let mut sum = [0_usize; 3];
+            for row in 0..by {
+                let from = ((y * by + row) * p.width + x * by) * 4;
+                for pixel in p.rgbx.get(from..from + by * 4).unwrap_or_default().as_chunks::<4>().0 {
+                    sum.iter_mut().zip(pixel).for_each(|(s, c)| *s += usize::from(*c));
+                }
+            }
+            rgba.extend(sum.map(|s| (s / (by * by)) as u8));
+            rgba.push(255);
+        }
+    }
+    Small { at, width, height, rgba: Arc::new(rgba) }
 }
 
 enum Sent {
@@ -75,6 +109,7 @@ struct Inner {
     to: RefCell<Option<Sender<Sent>>>,
     waiting: Arc<AtomicUsize>,
     written: Arc<Mutex<Option<Result<PathBuf, String>>>>,
+    small: RefCell<Option<Small>>,
     outcome: RefCell<Option<Outcome>>,
 }
 
@@ -123,6 +158,7 @@ impl WebFilm {
             to: RefCell::new(None),
             waiting: Arc::default(),
             written: Arc::default(),
+            small: RefCell::new(None),
             outcome: RefCell::new(None),
             order,
         })))
@@ -135,6 +171,11 @@ impl WebFilm {
             Step::Draw(n) => n as f32 / self.0.order.frames.max(1) as f32,
             Step::Close | Step::Over => 1.0,
         }
+    }
+
+    /// A small picture of how it looks by now.
+    pub fn small(&self) -> Option<Small> {
+        self.0.small.borrow().clone()
     }
 
     /// Move on. Answers once, when it is over.
@@ -278,6 +319,9 @@ impl Inner {
                 me.busy.set(false);
                 match picture {
                     Ok(p) => {
+                        if n % SMALL_EVERY == SMALL_EVERY - 1 {
+                            *me.small.borrow_mut() = Some(small(n, &p));
+                        }
                         me.waiting.fetch_add(1, Ordering::Relaxed);
                         if let Some(to) = me.to.borrow().as_ref() {
                             let _ = to.send(Sent::Picture(p));
@@ -289,5 +333,20 @@ impl Inner {
                 }
             });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_small_picture_keeps_the_colours_and_the_shape() {
+        // left half red, right half blue
+        let (width, height) = (1080, 1920);
+        let rgbx = (0..width * height).flat_map(|i| if i % width < width / 2 { [200, 0, 0, 0] } else { [0, 0, 100, 0] }).collect();
+        let s = small(9, &Picture { width, height, rgbx });
+        assert_eq!((s.at, s.width, s.height, s.rgba.len()), (9, 216, 384, 216 * 384 * 4));
+        assert_eq!((&s.rgba[..4], &s.rgba[s.rgba.len() - 4..]), (&[200, 0, 0, 255][..], &[0, 0, 100, 255][..]));
     }
 }

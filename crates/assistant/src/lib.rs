@@ -105,8 +105,7 @@ impl Material {
         let long = self.width.max(self.height).max(1);
         let short = STILL_SIDE * self.width.min(self.height).max(1) / long;
         let pictures = self.stills.len() as f64 * patches(STILL_SIDE) * patches(short.max(1));
-        let text = (prompt.system.len() + prompt.film.len() + prompt.request.len()) as f64 / 3.0;
-        ((pictures + text) * DOLLARS_IN + 5_000.0 * DOLLARS_OUT) / 1_000_000.0
+        pictures * DOLLARS_IN / 1_000_000.0 + prompt.dollars(5_000.0)
     }
 }
 
@@ -115,6 +114,14 @@ const DOLLARS_IN: f64 = 4.0;
 const DOLLARS_OUT: f64 = 20.0;
 /// When the prices were read.
 pub const PRICES_READ: &str = "29 December 2026";
+
+impl Prompt {
+    /// About what the words cost, with a reply of `reply` tokens.
+    fn dollars(&self, reply: f64) -> f64 {
+        let text = (self.system.len() + self.film.len() + self.request.len()) as f64 / 3.0;
+        (text * DOLLARS_IN + reply * DOLLARS_OUT) / 1_000_000.0
+    }
+}
 
 /// An earlier request in the same conversation and what came of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

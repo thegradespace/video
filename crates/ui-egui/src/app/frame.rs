@@ -147,6 +147,8 @@ impl FilmcraftApp {
     pub(super) fn poll_jobs(&mut self, ctx: &egui::Context) -> Option<filmcraft_engine::Job> {
         use std::sync::atomic::Ordering;
         crate::panels::generate::making::poll(self);
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::panels::explainer::poll(self, ctx);
         let running = self.session.jobs.iter().rev().find(|j| !j.progress.finished.load(Ordering::Relaxed)).cloned();
         // Play after rendering previews.
         if let Some((id, from)) = self.watched_render
