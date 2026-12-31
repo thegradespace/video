@@ -34,7 +34,7 @@ fn io(e: impl std::fmt::Display) -> ExportError {
 impl FilmWriter {
     /// Start a film at `path`, where there must be no file yet. Width and height are even.
     pub fn new(path: &Path, width: u32, height: u32, rate: FrameRate) -> Result<Self> {
-        if width == 0 || height == 0 || width % 2 != 0 || height % 2 != 0 || rate.num == 0 || rate.den == 0 {
+        if width == 0 || height == 0 || !width.is_multiple_of(2) || !height.is_multiple_of(2) || rate.num == 0 || rate.den == 0 {
             return Err(ExportError::Unsupported(format!("a film of {width} by {height}")));
         }
         // drawn lines and small letters need more than a filmed scene
