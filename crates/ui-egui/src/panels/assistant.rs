@@ -16,7 +16,8 @@
 //! `assistant.answer`, `assistant.wish.<n>`, `assistant.change.<n>`, `assistant.words.<n>`,
 //! `assistant.length.<n>`, `assistant.makeAll`, `assistant.make`, `assistant.new`, `assistant.keys`, `assistant.key`, `assistant.key.save`,
 //! `assistant.key.remove`, `assistant.key.get`, `assistant.skills`, `assistant.skill.drop`,
-//! `assistant.skill.write`, `assistant.export`, `assistant.export.<stop|show|again>`.
+//! `assistant.skill.write`, `assistant.export`, `assistant.export.<stop|show|again>`,
+//! `assistant.project`.
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,6 +36,7 @@ use crate::FilmcraftApp;
 mod board;
 mod export;
 pub mod marks;
+pub(crate) mod project;
 mod skills;
 mod view;
 
@@ -133,6 +135,8 @@ struct Answer {
     when: Option<When>,
     /// The file being written.
     export: Option<export::Sent>,
+    /// The project was saved from here, under this name.
+    saved: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -255,6 +259,10 @@ impl AssistantUi {
         if let Some(e) = a.reply.export {
             answered += &format!("\nOffered to save the film as {}: {}.", e.format.id(), if a.export.is_some() { "saved" } else { "not saved" });
         }
+        if let Some(p) = &a.reply.project {
+            let what = if p.start { "start a new project" } else { "save the project" };
+            answered += &format!("\nOffered to {what}: {}.", if a.saved.is_some() { "done" } else { "not done here" });
+        }
         let kept = skills::kept(&a);
         let outcome = match a.shown {
             Shown::Suggested if all.is_empty() => String::new(),
@@ -358,6 +366,12 @@ fn ask(app: &mut FilmcraftApp, ctx: &egui::Context, text: &str) {
     let text = text.trim().to_owned();
     if app.ui.assistant.work.is_some() {
         return;
+    }
+    if let Some(p) = project::plainly(app, &text) {
+        let d = &mut app.ui.assistant;
+        d.message = None;
+        d.draft.clear();
+        return project::act(app, ctx, p);
     }
     // a skill says enough on its own, but not about a storyboard
     let skill = app.ui.assistant.skill.clone().filter(|_| !super::explainer::on_page(app));
@@ -687,7 +701,21 @@ fn poll(app: &mut FilmcraftApp, ctx: &egui::Context) {
             };
             let picks = vec![String::new(); reply.questions.len()];
             let offers = vec![Offer { ticked: true, ..Offer::default() }; reply.make.len()];
-            stage(app, Stage::Answer(Box::new(Answer { reply, rows, offers, picks, shown: Shown::Suggested, count: 0, dollars, when: None, export: None })));
+            stage(
+                app,
+                Stage::Answer(Box::new(Answer {
+                    reply,
+                    rows,
+                    offers,
+                    picks,
+                    shown: Shown::Suggested,
+                    count: 0,
+                    dollars,
+                    when: None,
+                    export: None,
+                    saved: None,
+                })),
+            );
         }
         Ok(Outcome::Drafted(d)) => board::drafted(app, d),
         Ok(Outcome::Skill(skill)) => skills::written(app, skill),

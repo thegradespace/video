@@ -14,6 +14,7 @@ pub mod explainer;
 pub mod keys;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod live;
+mod project;
 mod prompt;
 mod reply;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,6 +23,7 @@ pub mod skill;
 pub mod sounds;
 pub mod visit;
 
+pub use project::{ProjectAsk, plainly};
 pub use prompt::{Form, Prompt, prompt};
 pub use reply::{
     Backing, Captions, Change, Edge, Edit, Export, Format, Ground, Keep, Lane, Look, Making, Place, Question, Range, Reply, Shape, Shot, Wish, read, schema,

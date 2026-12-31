@@ -95,7 +95,10 @@ const KINDS: &str = "Kinds of change, with the fields each one uses:\n\
 There is no change for steadying a shaky picture, for removing or replacing a background, or for altering a person.\n\
 Changes in one answer work together: the app makes the shape first, then what is added, then cuts, speed and moves, then captions and moving words from the speech that is left.\n\
 \n\
-`export` is the file to save when the person asks for one, or none. `format`: mp4 (H.264, plays everywhere and right for the web), hevc (smaller file), prores (for further editing), gif (short and silent), wav or mp3 (sound only). `lines` is the shorter side of the picture, such as 1080, 720 or 2160 for 4K, or 0 for the film's own size. The person presses a button to save it, after your changes are in. Never say that it has been saved.";
+`export` is the file to save when the person asks for one, or none. `format`: mp4 (H.264, plays everywhere and right for the web), hevc (smaller file), prores (for further editing), gif (short and silent), wav or mp3 (sound only). `lines` is the shorter side of the picture, such as 1080, 720 or 2160 for 4K, or 0 for the film's own size. The person presses a button to save it, after your changes are in. Never say that it has been saved.\n\
+\n\
+`project` is for the project itself, the document the film is edited in, and `do` is none unless the person asks for it: new starts an empty project, save saves the open one, new_and_save starts one and saves it. `name` is the name they gave, or empty. \
+Your changes are always made to the film that is open now, never to the new project: it starts without clips, and the person adds them there. The person presses a button for this too.";
 
 const SKILL: &str = "The person chose a skill: their own notes on how to edit, between <skill> tags. Follow it for this request. \
 The request itself comes first where the two differ. The skill can only use the kinds of change and the things to make above. \

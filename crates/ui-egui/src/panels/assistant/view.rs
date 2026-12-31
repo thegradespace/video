@@ -8,7 +8,7 @@ use filmcraft_assistant::{Edit, Ground, Making, Question, Secret, What, Wish, ke
 use filmcraft_engine::assistant::{Step, Study};
 use filmcraft_time::Tick;
 
-use super::{Answer, AssistantUi, Doing, Now, Offer, Shown, Stage, board, export, skills};
+use super::{Answer, AssistantUi, Doing, Now, Offer, Shown, Stage, board, export, project, skills};
 use crate::FilmcraftApp;
 use crate::icons::{self, Icon};
 use crate::panels::explainer;
@@ -47,9 +47,10 @@ pub(super) struct Cx<'a> {
     pub(super) board: Option<board::Action>,
     pub(super) skill: Option<skills::Action>,
     pub(super) export: Option<export::Action>,
+    pub(super) project: Option<filmcraft_assistant::ProjectAsk>,
     /// The suggestions are about the film as it is.
     fits: bool,
-    busy: bool,
+    pub(super) busy: bool,
     /// The same for what makes new things.
     pub(super) make: generate::Cx<'a>,
     /// The Storyboard page is on show.
@@ -125,6 +126,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let summary = explainer::summary(app);
     let voices = summary.as_ref().filter(|s| page && !s.making).map(|_| board::voices(app)).unwrap_or_default();
     let file = export::offer(app, fits);
+    let own = project::offer(app, fits);
     let d = &mut app.ui.assistant;
     let g = &mut app.ui.generate;
     let e = &mut app.ui.explainer;
@@ -134,6 +136,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         board: None,
         skill: None,
         export: None,
+        project: None,
         page,
         story: summary.is_some(),
         fits,
@@ -151,7 +154,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     egui::ScrollArea::vertical().id_salt("assistant-scroll").auto_shrink([false, false]).show(&mut child, |ui| {
         ui.set_max_width(ui.available_width() - 8.0);
         clear_outlines(ui, &t);
-        conversation(d, g, &shots, held, file.as_ref(), ui, &mut cx);
+        conversation(d, g, &shots, held, (file.as_ref(), own.as_ref()), ui, &mut cx);
         // Claude's questions come first
         let asking = matches!(&d.now, Some(Now { stage: Stage::Board(b), .. }) if !b.questions.is_empty());
         if let Some(s) = summary.as_ref().filter(|_| !asking) {
@@ -178,12 +181,15 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         ui.data_mut(|d| d.insert_temp(foot_id, wanted));
         ui.ctx().request_repaint();
     }
-    let (action, make, board, skill, export) = (cx.action, cx.make.action, cx.board, cx.skill, cx.export);
+    let (action, make, board, skill, export, own) = (cx.action, cx.make.action, cx.board, cx.skill, cx.export, cx.project);
     if let Some(skill) = skill {
         skills::act(app, ui.ctx(), skill);
     }
     if let Some(export) = export {
         export::act(app, ui.ctx(), export);
+    }
+    if let Some(own) = own {
+        project::act(app, ui.ctx(), own);
     }
     if let Some(board) = board {
         board::act(app, ui.ctx(), board);
@@ -201,7 +207,7 @@ fn conversation(
     g: &mut GenerateUi,
     shots: &generate::making::Faces,
     held: bool,
-    file: Option<&export::Offer>,
+    (file, own): (Option<&export::Offer>, Option<&project::Offer>),
     ui: &mut egui::Ui,
     cx: &mut Cx<'_>,
 ) {
@@ -217,7 +223,7 @@ fn conversation(
             tl!("A question, a topic or a website. Say how long it should be and who it is for, if that matters.")
         } else {
             tl!(
-                "It can cut, line up cameras, follow whoever is speaking, colour, zoom, change the speed and the shape, add titles, captions, moving words, music and fades, and make new shots and voices. Then it saves the film in the format you want. You choose what goes in."
+                "It can cut, line up cameras, follow whoever is speaking, colour, zoom, change the speed and the shape, add titles, captions, moving words, music and fades, and make new shots and voices. Then it saves the film in the format you want. It can also start a new project and save the one you are in. You choose what goes in."
             )
         };
         note(ui, t, about);
@@ -252,6 +258,9 @@ fn conversation(
         }
         if let Some(file) = file {
             export::show(file, ui, cx);
+        }
+        if let Some(own) = own {
+            project::show(own, ui, cx);
         }
         generate::making::cards(g, shots, held, |m| m.id > since, ui, &mut cx.make);
     }
@@ -314,7 +323,7 @@ fn stage(now: &mut Now, board: bool, typed: &mut String, study: Option<&Study>, 
             };
             ui.label(RichText::new(what).size(13.0).color(t.text));
             if let Some(s) = &now.skill {
-                ui.label(RichText::new(tlf!("The words of your skill {name}.", name = s.skill.name)).size(13.0).color(t.text));
+                ui.label(RichText::new(tlf!("The words of the skill {name}.", name = s.skill.name)).size(13.0).color(t.text));
             }
             ui.label(RichText::new(tlf!("About ${cost} on your Claude account.", cost = format!("{:.2}", dollars.max(0.01)))).size(13.0).color(t.text));
             if let Some(why) = study.filter(|_| !board).and_then(|s| s.material().no_words.as_ref()) {
@@ -335,7 +344,7 @@ fn stage(now: &mut Now, board: bool, typed: &mut String, study: Option<&Study>, 
         }),
         Stage::Answer(a) => {
             if let Some(s) = &now.skill {
-                note(ui, t, &tlf!("Followed your skill {name}", name = s.skill.name));
+                note(ui, t, &tlf!("Followed the skill {name}", name = s.skill.name));
                 ui.add_space(4.0);
             }
             answer(a, study, ui, cx);

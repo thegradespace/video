@@ -37,7 +37,10 @@ fn main() {
         let Some(key) = &key else { return };
         let reply = ask(&Live, Some(key), &m, &p).unwrap_or_else(|e| panic!("ask: {e:?}"));
         println!("{:.1}s answered: {}", started.elapsed().as_secs_f32(), reply.say);
-        println!("to make {:?}\nexport {:?}\nquestions {:?}\ndropped {:?}", reply.make, reply.export, reply.questions, reply.dropped);
+        println!(
+            "to make {:?}\nexport {:?}\nproject {:?}\nquestions {:?}\ndropped {:?}",
+            reply.make, reply.export, reply.project, reply.questions, reply.dropped
+        );
         let edits: Vec<_> = reply.changes.iter().map(|c| &c.edit).collect();
         let done = study.run(&edits, std::path::Path::new(out)).expect("run");
         for (c, failed) in reply.changes.iter().zip(&done.failed) {

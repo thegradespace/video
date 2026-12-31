@@ -1,3 +1,4 @@
+mod assistant_project_ui;
 mod assistant_ui;
 mod audio51_ui;
 mod audio_fx_editor_ui;

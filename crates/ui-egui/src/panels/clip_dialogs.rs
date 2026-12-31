@@ -28,6 +28,7 @@
 //! - Field Options `fieldOptions.*`: `reverseFieldDominance`, `processing.<none|alwaysDeinterlace|flickerRemoval>`;
 //! - Clip Speed / Duration `speedDuration.*`: `speed`, `duration`, `reverse`, `maintainPitch`, `ripple`,
 //!   `interpolation.<frameSampling|frameBlending|opticalFlow>`;
+//! - New Project and Demo Project `newProject.save`, `newProject.dontSave`, `newProject.cancel`;
 //! - Close Project `closeProject.save`, `closeProject.dontSave`, `closeProject.cancel`;
 //! - Open Project (asked once the project to open is chosen, see [`ask_before_open`])
 //!   `openProject.save`, `openProject.dontSave`, `openProject.cancel`;
@@ -68,8 +69,14 @@ fn meta(command: &str) -> Option<(&'static str, &'static str)> {
         "file.closeProject" => (tl!("Save Project"), "closeProject"),
         "app.quit" => (tl!("Save Project"), "quit"),
         "file.open" => (tl!("Save Project"), "openProject"),
+        "file.newProject" | "file.openDemoProject" => (tl!("Save Project"), "newProject"),
         _ => return None,
     })
+}
+
+/// The prompts that ask to save the open project before it goes.
+pub(crate) fn asks_to_save(command: &str) -> bool {
+    matches!(command, "app.quit" | "file.closeProject" | "file.open" | "file.newProject" | "file.openDemoProject")
 }
 
 fn intrinsic_video() -> [(&'static str, &'static str); 3] {
@@ -123,6 +130,10 @@ pub fn route(app: &mut FilmcraftApp, id: &str, params: &Value) -> Option<Result<
     if !empty {
         return None;
     }
+    // A new project takes the place of the open one
+    if matches!(id, "file.newProject" | "file.openDemoProject") {
+        return app.session.is_dirty().then(|| ask_to_replace(app, id, json!({}), Value::Null));
+    }
     // One project is open at a time, so Close All Projects is Close Project: it asks the same "save
     // changes?" question first instead of refusing because there are unsaved changes
     if id == "file.closeAllProjects" {
@@ -160,6 +171,22 @@ pub fn ask_before_open(app: &mut FilmcraftApp, path: &str) -> Option<Result<Valu
     app.ui.clip_dialog =
         Some(ClipDialogDraft { command: "file.open".into(), params: json!({"path": path}), info: asked_over(&app.session), error: String::new() });
     Some(Ok(json!({"dialog": "openProject"})))
+}
+
+/// Ask about unsaved changes, then run `id`, which replaces the open project.
+fn ask_to_replace(app: &mut FilmcraftApp, id: &str, params: Value, chat: Value) -> Result<Value, String> {
+    let mut info = asked_over(&app.session);
+    info["chat"] = chat;
+    app.ui.clip_dialog = Some(ClipDialogDraft { command: id.into(), params, info, error: String::new() });
+    Ok(json!({"dialog": "newProject"}))
+}
+
+/// A new project with unsaved changes in the open one: ask first. `chat` is set when the Assistant
+/// starts it: whether the new project is to be saved too.
+pub(crate) fn ask_before_new(app: &mut FilmcraftApp, name: Option<&str>, chat: Option<bool>) {
+    let params = name.map_or_else(|| json!({}), |n| json!({"name": n}));
+    // the prompt is the answer
+    let _ = ask_to_replace(app, "file.newProject", params, json!(chat));
 }
 
 /// A request to close the window (Quit, the title bar's close button, the OS): with unsaved
@@ -665,7 +692,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                     }
                 }
             }
-            "file.closeProject" | "app.quit" | "file.open" => {
+            command if asks_to_save(command) => {
                 ui.label(tlf!("Save changes to “{project_name}” before closing?", project_name));
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -712,10 +739,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
     if crate::widgets::escape_closes(ctx) {
         action = Some("cancel");
     }
-    if action.is_none()
-        && ctx.input(|i| i.key_pressed(egui::Key::Enter) && !i.pointer.any_down())
-        && !matches!(d.command.as_str(), "file.closeProject" | "app.quit" | "file.open")
-    {
+    if action.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Enter) && !i.pointer.any_down()) && !asks_to_save(&d.command) {
         action = Some("ok");
     }
     if action.is_some() {
@@ -776,7 +800,7 @@ pub fn show(app: &mut FilmcraftApp, ctx: &egui::Context) {
                 }
                 // a newer prompt (Quit asked while Close Project's dialog was open) is the one to
                 // finish or to show again
-                let newer = matches!(app.ui.clip_dialog.as_ref().map(|c| c.command.as_str()), Some("app.quit" | "file.closeProject" | "file.open"));
+                let newer = app.ui.clip_dialog.as_ref().is_some_and(|c| asks_to_save(&c.command));
                 let prompt = if newer { app.ui.clip_dialog.take().unwrap_or(prompt) } else { prompt };
                 let Some(path) = paths.into_iter().next() else {
                     // cancelled: the prompt again, unless another dialog is open now
@@ -825,6 +849,13 @@ fn leave(app: &mut FilmcraftApp, ctx: &egui::Context, prompt: &ClipDialogDraft) 
     if command == "app.quit" {
         app.quit_confirmed = true;
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+    if matches!(command, "file.newProject" | "file.openDemoProject") {
+        if let Some(save) = prompt.info["chat"].as_bool() {
+            crate::panels::assistant::project::start(app, prompt.params["name"].as_str(), save);
+        } else if let Err(e) = app.session.execute(command, prompt.params.clone()) {
+            app.ui.status = e.to_string();
+        }
     }
     if command == "file.open"
         && let Some(path) = prompt.params["path"].as_str()

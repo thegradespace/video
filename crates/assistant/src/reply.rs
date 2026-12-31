@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{Clip, Error, Material, What, sounds};
+use crate::{Clip, Error, Material, ProjectAsk, What, sounds};
 
 /// A checked answer. With questions there are no changes.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -17,6 +17,8 @@ pub struct Reply {
     pub dropped: Vec<String>,
     /// The file the person asked for. The app saves it only when they press the button.
     pub export: Option<Export>,
+    /// A project to start or save, also only when they press the button.
+    pub project: Option<ProjectAsk>,
 }
 
 /// A finished film as a file.
@@ -466,8 +468,9 @@ pub fn schema() -> Value {
             "changes": list(change),
             "make": list(wish),
             "export": object(json!({"format": {"type": "string", "enum": formats}, "lines": number()}), &["format", "lines"]),
+            "project": object(json!({"do": {"type": "string", "enum": ["none", "new", "save", "new_and_save"]}, "name": text()}), &["do", "name"]),
         }),
-        &["say", "questions", "changes", "make", "export"],
+        &["say", "questions", "changes", "make", "export", "project"],
     )
 }
 
@@ -482,6 +485,15 @@ struct RawReply {
     #[serde(default)]
     make: Vec<RawWish>,
     export: Option<RawExport>,
+    project: Option<RawProject>,
+}
+
+#[derive(Deserialize)]
+struct RawProject {
+    #[serde(rename = "do")]
+    what: String,
+    #[serde(default)]
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -582,7 +594,8 @@ pub fn read(text: &str, film: &Material) -> Result<Reply, Error> {
         let lines = e.lines.filter(|l| format.picture() && l.is_finite() && *l >= 1.0).map(|l| (l.clamp(144.0, 2160.0) / 2.0).round() as u32 * 2);
         Some(Export { format, lines })
     });
-    if reply.say.is_empty() && reply.changes.is_empty() && reply.make.is_empty() && reply.export.is_none() {
+    reply.project = raw.project.and_then(|p| ProjectAsk::of(&p.what, &p.name));
+    if reply.say.is_empty() && reply.changes.is_empty() && reply.make.is_empty() && reply.export.is_none() && reply.project.is_none() {
         return Err(bad("nothing in it"));
     }
     Ok(reply)

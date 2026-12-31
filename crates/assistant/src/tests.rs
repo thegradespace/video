@@ -261,6 +261,15 @@ fn a_file_is_offered_in_the_format_asked_for() {
 }
 
 #[test]
+fn a_project_is_started_or_saved_only_when_asked_for() {
+    let project = |v: Value| read(&json!({"say": "", "project": v}).to_string(), &film()).ok().and_then(|r| r.project);
+    let garden = Some(ProjectAsk { start: true, save: true, name: Some("Garden".into()) });
+    assert_eq!(project(json!({"do": "new_and_save", "name": " Garden "})), garden);
+    assert_eq!(project(json!({"do": "save", "name": ""})), Some(ProjectAsk { save: true, ..ProjectAsk::default() }));
+    assert_eq!(project(json!({"do": "none", "name": ""})), None);
+}
+
+#[test]
 fn the_schema_stays_within_what_the_service_takes() {
     fn optional(v: &Value) -> usize {
         let own = v.get("properties").and_then(Value::as_object).map_or(0, |p| p.len() - v["required"].as_array().map_or(0, Vec::len));
