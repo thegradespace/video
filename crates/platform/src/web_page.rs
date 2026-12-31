@@ -23,7 +23,9 @@ use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceSRGB};
 use objc2_foundation::{NSError, NSNumber, NSString, NSURL, NSURLRequest};
 use objc2_web_kit::{
-    WKContentWorld, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKSnapshotConfiguration, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore};
+    WKContentWorld, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKSnapshotConfiguration, WKWebView, WKWebViewConfiguration,
+    WKWebsiteDataStore,
+};
 
 /// One picture of a page: rows from the top, four bytes a pixel (red, green, blue, unused).
 #[derive(Clone, PartialEq, Eq)]
@@ -126,8 +128,13 @@ impl WebPage {
         let frame = CGRect::new(CGPoint::new(-8_000.0, -8_000.0), CGSize::new(width as f64, height as f64));
         // SAFETY: plain construction on the main thread, which `main` proves.
         let (window, view) = unsafe {
-            let window =
-                NSWindow::initWithContentRect_styleMask_backing_defer(NSWindow::alloc(main), frame, NSWindowStyleMask::Borderless, NSBackingStoreType::Buffered, false);
+            let window = NSWindow::initWithContentRect_styleMask_backing_defer(
+                NSWindow::alloc(main),
+                frame,
+                NSWindowStyleMask::Borderless,
+                NSBackingStoreType::Buffered,
+                false,
+            );
             // The window is ours to free; without this, closing it frees it a second time.
             window.setReleasedWhenClosed(false);
             let setup = WKWebViewConfiguration::new(main);
@@ -261,7 +268,16 @@ mod tests {
         for fine in ["https://example.com/", "http://EXAMPLE.com:8080/x", "https://shop.example.com/a#b"] {
             assert!(site.allows(fine), "{fine}");
         }
-        for not in ["https://example.com.evil.org/", "https://badexample.com/", "https://evil.org/?example.com", "https://example.com@evil.org/", "https://evil.org\\@example.com/", "file:///etc/hosts", "javascript:1", ""] {
+        for not in [
+            "https://example.com.evil.org/",
+            "https://badexample.com/",
+            "https://evil.org/?example.com",
+            "https://example.com@evil.org/",
+            "https://evil.org\\@example.com/",
+            "file:///etc/hosts",
+            "javascript:1",
+            "",
+        ] {
             assert!(!site.allows(not), "{not}");
         }
         assert!(!Reach::Nowhere.allows("https://example.com/"));
