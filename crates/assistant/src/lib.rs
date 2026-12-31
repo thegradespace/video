@@ -16,11 +16,17 @@ pub mod keys;
 pub mod live;
 mod prompt;
 mod reply;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod shelf;
+pub mod skill;
 pub mod sounds;
 pub mod visit;
 
 pub use prompt::{Form, Prompt, prompt};
-pub use reply::{Change, Edge, Edit, Lane, Making, Place, Question, Range, Reply, Shot, Wish, read, schema};
+pub use reply::{
+    Backing, Captions, Change, Edge, Edit, Export, Format, Ground, Keep, Lane, Look, Making, Place, Question, Range, Reply, Shape, Shot, Wish, read, schema,
+};
+pub use skill::Skill;
 
 /// Most still pictures in one request. Anthropic takes 100; the rest is room.
 pub const MAX_STILLS: usize = 90;
@@ -42,6 +48,8 @@ pub struct Clip {
     pub end: f64,
     /// From when to when its sound is heard now, if it is.
     pub heard: Option<(f64, f64)>,
+    /// What there is to know about it besides: a title's words, its speed.
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +58,10 @@ pub enum What {
     Camera,
     Picture,
     Sound,
+    /// Words on the picture.
+    Title,
+    /// A layer that changes everything below it: a look, a zoom.
+    Layer,
     /// A file in the project that is not in the film; `picture` tells a video or photo from a sound.
     File {
         picture: bool,
@@ -92,6 +104,8 @@ pub struct Material {
     /// Why there are no lines, when that is not because nobody speaks.
     pub no_words: Option<String>,
     pub stills: Vec<Still>,
+    /// How the film's captions look, if it has any.
+    pub captions: Option<String>,
 }
 
 impl Material {
