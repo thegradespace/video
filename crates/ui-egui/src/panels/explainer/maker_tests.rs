@@ -220,6 +220,10 @@ fn making_it_again_only_makes_what_changed_or_failed() {
     *talk.refuse.lock().unwrap() = None;
     talk.asked.lock().unwrap().clear();
     let kept = std::mem::take(&mut maker.kept);
+    let voice = filmcraft_tts::default_voice_id();
+    let made = |kept: &Kept, board: &Board, voice| (0..3).map(|n| kept.made(board, n, voice, (1920, 1080))).collect::<Vec<_>>();
+    assert_eq!(made(&kept, &board(), voice), [true, false, true]);
+    assert_eq!(made(&kept, &board(), "another voice"), [false; 3], "its scenes would be of other lengths");
     let mut maker = make(board(), &talk, Easel::default(), folder.path(), kept);
     assert!(maker.film().is_some());
     assert_eq!(talk.asked.lock().unwrap().len(), 1, "only the one that failed");

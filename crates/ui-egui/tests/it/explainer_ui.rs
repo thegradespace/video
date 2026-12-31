@@ -75,8 +75,10 @@ impl Drawing for Stroke {
             return None;
         }
         let order = self.0.take()?;
-        let mut film = FilmWriter::new(&order.path, order.width, order.height, order.rate).unwrap();
-        let picture = [40, 60, 120, 255].repeat((order.width * order.height) as usize);
+        // small: full-size films keep the other tests waiting for the shared threads
+        let (width, height) = (order.width / 6, order.height / 6);
+        let mut film = FilmWriter::new(&order.path, width, height, order.rate).unwrap();
+        let picture = [40, 60, 120, 255].repeat((width * height) as usize);
         for _ in 0..order.frames {
             film.push(&picture).unwrap();
         }

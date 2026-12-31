@@ -54,6 +54,13 @@ impl Reader {
             Self::Own { name, .. } | Self::ElevenLabs { name, .. } => name,
         }
     }
+
+    fn id(&self) -> &str {
+        match self {
+            Self::Silent => "",
+            Self::Own { id, .. } | Self::ElevenLabs { id, .. } => id,
+        }
+    }
 }
 
 /// A scene's picture, small, and which picture of the film it is.
@@ -266,7 +273,8 @@ pub(super) struct Summary {
     pub animated: usize,
     pub websites: usize,
     pub seconds: f64,
-    /// About what Claude costs for the animated scenes, and for finding the way through the websites.
+    /// About what Claude costs for the animated scenes, and for finding the way through the websites. What is finished
+    /// costs nothing.
     pub dollars: f64,
     pub website_dollars: f64,
     pub making: bool,
@@ -274,16 +282,18 @@ pub(super) struct Summary {
 }
 
 pub(super) fn summary(app: &FilmcraftApp) -> Option<Summary> {
-    let board = engine::story(&app.session)?.board;
+    let story = engine::story(&app.session)?;
+    let board = &story.board;
     let websites = board.scenes.iter().filter(|s| matches!(s.picture, Picture::Website { .. })).count();
     let d = &app.ui.explainer;
+    let left = |n: usize| d.reader.as_ref().is_none_or(|r| !d.kept.made(board, n, r.id(), story.shape.size()));
     (!board.scenes.is_empty()).then(|| Summary {
         scenes: board.scenes.len(),
         animated: board.scenes.len() - websites,
         websites,
         seconds: board.seconds(),
-        dollars: board.dollars(),
-        website_dollars: board.website_dollars(),
+        dollars: board.dollars(left),
+        website_dollars: board.website_dollars(left),
         making: d.making(),
         again: !d.left.is_empty(),
     })

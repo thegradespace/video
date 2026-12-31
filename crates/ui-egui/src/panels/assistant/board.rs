@@ -134,6 +134,10 @@ fn line(ui: &mut egui::Ui, t: &Tokens, icon: Icon, what: &str, about: &str, cost
     ui.add_space(5.0);
 }
 
+fn about(dollars: f64) -> String {
+    tlf!("About ${cost}", cost = format!("{:.2}", dollars.max(0.01)))
+}
+
 /// The card with what making the film takes.
 pub(super) fn card(
     s: &Summary,
@@ -176,15 +180,22 @@ pub(super) fn card(
         if s.animated > 0 {
             let what = if s.animated == 1 { tl!("1 animated scene").to_owned() } else { tlf!("{n} animated scenes", n = s.animated) };
             line(ui, t, Icon::Film, &what, tl!("Drawn on your Mac"), tl!("Free"));
-            let cost = tlf!("About ${cost}", cost = format!("{:.2}", s.dollars.max(0.01)));
-            line(ui, t, Icon::Chat, tl!("Claude writes the scenes"), tl!("The storyboard is sent. Your Claude account pays."), &cost);
+            if s.dollars > 0.0 {
+                line(ui, t, Icon::Chat, tl!("Claude writes the scenes"), tl!("The storyboard is sent. Your Claude account pays."), &about(s.dollars));
+            } else {
+                line(ui, t, Icon::Chat, tl!("The scenes are written"), tl!("Nothing is sent to Claude for them again."), tl!("Free"));
+            }
         }
         if s.websites > 0 {
             let what = if s.websites == 1 { tl!("1 website scene").to_owned() } else { tlf!("{n} website scenes", n = s.websites) };
-            let about =
-                tl!("Recorded on your Mac, in a window you can watch. Claude finds the way and is sent pictures of the pages. Or do it yourself, for free.");
-            let cost = tlf!("About ${cost}", cost = format!("{:.2}", s.website_dollars.max(0.01)));
-            line(ui, t, Icon::Globe, &what, about, &cost);
+            if s.website_dollars > 0.0 {
+                let how = tl!(
+                    "Recorded on your Mac, in a window you can watch. Claude finds the way and is sent pictures of the pages. Or do it yourself, for free."
+                );
+                line(ui, t, Icon::Globe, &what, how, &about(s.website_dollars));
+            } else {
+                line(ui, t, Icon::Globe, &what, tl!("Recorded already"), tl!("Free"));
+            }
         }
         let (about, cost) = match &e.reader {
             None => (tl!("Choose who reads the words"), String::new()),

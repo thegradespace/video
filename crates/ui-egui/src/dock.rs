@@ -1219,8 +1219,10 @@ mod tests {
         for w in WORKSPACES {
             let d = workspace(w);
             d.validate().unwrap();
-            assert!(d.contains(&PanelKind::Timeline), "{w}");
-            assert!(d.contains(&PanelKind::Program), "{w}");
+            // the Storyboard page is written before there is a film
+            let film = w != crate::panels::explainer::PAGE;
+            assert_eq!(d.contains(&PanelKind::Timeline), film, "{w}");
+            assert_eq!(d.contains(&PanelKind::Program), film, "{w}");
         }
     }
 

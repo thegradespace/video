@@ -17,7 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("storyboard: {:.0} s, {tokens} tokens: {} {:?}", start.elapsed().as_secs_f64(), drafted.say, drafted.questions);
     let Some(board) = drafted.board else { return Ok(()) };
     std::fs::write(folder.join("board.json"), serde_json::to_string_pretty(&board)?)?;
-    println!("{} scenes, guide for all of them ${:.2}", board.scenes.len(), board.dollars());
+    println!("{} scenes, guide for all of them ${:.2}", board.scenes.len(), board.dollars(|_| true));
     std::thread::scope(|s| {
         for (n, scene) in board.scenes.iter().enumerate().take(count) {
             let (board, key, folder) = (&board, &key, &folder);

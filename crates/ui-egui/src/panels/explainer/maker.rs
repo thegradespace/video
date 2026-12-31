@@ -282,6 +282,13 @@ fn captions(words: &[Spoken], lead: f64, seconds: f64) -> Vec<Line> {
 }
 
 impl Kept {
+    /// Whether scene `n` read by `voice` can be made again without asking Claude.
+    pub fn made(&self, board: &Board, n: usize, voice: &str, (width, height): (u32, u32)) -> bool {
+        let Some(take) = self.takes.get(&voice_key(board, n, voice)) else { return false };
+        let key = page_key(board, n, length(take, width, height).0);
+        self.pages.contains_key(&key) || self.films.get(&key).is_some_and(|(film, _)| film.exists())
+    }
+
     /// Whether the website scene showing `address` with these words has a film.
     pub fn has(&self, scene: &script::Scene) -> bool {
         self.films.keys().any(|k| of(k, scene))
@@ -294,10 +301,38 @@ impl Kept {
     }
 }
 
-/// Whether `key` (see [`Maker::page_key`]) is of this website scene.
+/// Whether `key` (see [`page_key`]) is of this website scene.
 fn of(key: &str, scene: &script::Scene) -> bool {
     let Picture::Website { address } = &scene.picture else { return false };
     key.starts_with(&format!("{address}\u{1f}{}\u{1f}{}\u{1f}", scene.words.trim(), scene.shows.trim()))
+}
+
+/// What the reading of scene `n` by `voice` is kept under.
+fn voice_key(board: &Board, n: usize, voice: &str) -> String {
+    format!("{voice}\u{1f}{}", board.scenes.get(n).map_or("", |s| s.words.trim()))
+}
+
+/// What the page of scene `n` is made from. Other scenes are left out: changing one does not make the rest again.
+fn page_key(board: &Board, n: usize, size: Size) -> String {
+    let (words, shows) = board.scenes.get(n).map_or(("", ""), |s| (s.words.trim(), s.shows.trim()));
+    // a website looks the way it does
+    let look = site(board, n).unwrap_or(&board.look);
+    format!("{look}\u{1f}{words}\u{1f}{shows}\u{1f}{}\u{1f}{}\u{1f}{:.2}", size.width, size.height, size.seconds)
+}
+
+/// The address of scene `n`, when it shows a website.
+fn site(board: &Board, n: usize) -> Option<&str> {
+    match board.scenes.get(n).map(|s| &s.picture) {
+        Some(Picture::Website { address }) => Some(address),
+        _ => None,
+    }
+}
+
+/// The size and length of a scene with this reading, and when its words are said.
+fn length(take: &Take, width: u32, height: u32) -> (Size, Vec<script::Said>) {
+    let starts: Vec<(String, f64)> = take.words.iter().map(|w| (w.word.clone(), w.start)).collect();
+    let (seconds, said) = script::timing(&starts, take.seconds);
+    (Size { width, height, seconds }, said)
 }
 
 impl Maker {
@@ -348,26 +383,16 @@ impl Maker {
     }
 
     fn voice_key(&self, n: usize) -> String {
-        let words = self.plan.board.scenes.get(n).map_or("", |s| s.words.trim());
-        format!("{}\u{1f}{words}", self.plan.voice.id())
+        voice_key(&self.plan.board, n, self.plan.voice.id())
     }
 
-    /// What the page of scene `n` is made from. Other scenes are left out: changing one does not
-    /// make the rest again.
     fn page_key(&self, n: usize, size: Size) -> String {
-        let board = &self.plan.board;
-        let (words, shows) = board.scenes.get(n).map_or(("", ""), |s| (s.words.trim(), s.shows.trim()));
-        // a website looks the way it does
-        let look = self.site(n).unwrap_or(&board.look);
-        format!("{look}\u{1f}{words}\u{1f}{shows}\u{1f}{}\u{1f}{}\u{1f}{:.2}", size.width, size.height, size.seconds)
+        page_key(&self.plan.board, n, size)
     }
 
     /// The address of scene `n`, when it shows a website.
     fn site(&self, n: usize) -> Option<&str> {
-        match self.plan.board.scenes.get(n).map(|s| &s.picture) {
-            Some(Picture::Website { address }) => Some(address),
-            _ => None,
-        }
+        site(&self.plan.board, n)
     }
 
     fn fail(&mut self, n: usize, why: String) {
@@ -378,10 +403,7 @@ impl Maker {
 
     /// The scene's size and length, and when its words are said, once it has its voice.
     fn timed(&self, n: usize) -> Option<(Size, Vec<script::Said>)> {
-        let take = self.scenes.get(n)?.take.as_ref()?;
-        let starts: Vec<(String, f64)> = take.words.iter().map(|w| (w.word.clone(), w.start)).collect();
-        let (seconds, said) = script::timing(&starts, take.seconds);
-        Some((Size { width: self.plan.width, height: self.plan.height, seconds }, said))
+        Some(length(self.scenes.get(n)?.take.as_ref()?, self.plan.width, self.plan.height))
     }
 
     fn said(&mut self, n: usize, take: Take) {

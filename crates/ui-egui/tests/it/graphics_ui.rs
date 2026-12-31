@@ -14,7 +14,8 @@ driver!(Driver);
 
 impl Driver {
     fn demo() -> Self {
-        Self::open(demo_session(), with_shots(builder()))
+        // the font list names families in scripts the interface fonts do not cover: draw those as boxes
+        Self::open(demo_session(), with_shots(builder().allow_missing_glyphs()))
     }
     fn rect(&mut self, id: &str) -> [f64; 4] {
         self.expect_rect(id)

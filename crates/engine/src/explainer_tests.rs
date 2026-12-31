@@ -48,6 +48,11 @@ fn an_explainer_gets_a_sequence_of_its_own_and_one_undo_takes_it_out() {
     let lines: Vec<_> = q.caption_tracks[0].captions.iter().map(|c| c.text.as_str()).collect();
     assert_eq!(lines, ["Where does it go?", "To the crew."]);
 
+    let again = land(&mut s, &made).unwrap();
+    assert_eq!(s.project.item(sequence).unwrap().name, "Tickets");
+    assert_eq!(s.project.item(again).unwrap().name, "Tickets (2)");
+    s.execute("edit.undo", json!({})).unwrap();
+
     s.execute("edit.undo", json!({})).unwrap();
     assert_eq!(*s.project, *before, "one undo step");
 }

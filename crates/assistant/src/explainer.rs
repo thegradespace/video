@@ -61,16 +61,17 @@ impl Board {
         self.scenes.iter().map(Scene::seconds).sum()
     }
 
-    /// Roughly what writing its animated scenes costs in US dollars: a guide for the person, not a bill.
-    pub fn dollars(&self) -> f64 {
+    /// Roughly what writing the animated scenes that are `left` to make costs in US dollars: a guide for the person, not a
+    /// bill.
+    pub fn dollars(&self, left: impl Fn(usize) -> bool) -> f64 {
         let size = Size { width: 1920, height: 1080, seconds: 8.0 };
-        let drawn = self.scenes.iter().enumerate().filter(|(_, s)| s.picture == Picture::Animated);
+        let drawn = self.scenes.iter().enumerate().filter(|(n, s)| s.picture == Picture::Animated && left(*n));
         drawn.filter_map(|(n, _)| scene_prompt(self, n, size, None)).map(|p| p.dollars(SCENE_TOKENS)).sum()
     }
 
-    /// Roughly what finding the way through its websites costs in US dollars.
-    pub fn website_dollars(&self) -> f64 {
-        self.scenes.iter().filter(|s| s.picture != Picture::Animated).count() as f64 * crate::visit::dollars()
+    /// Roughly what finding the way through the websites `left` to record costs in US dollars.
+    pub fn website_dollars(&self, left: impl Fn(usize) -> bool) -> f64 {
+        self.scenes.iter().enumerate().filter(|(n, s)| s.picture != Picture::Animated && left(*n)).count() as f64 * crate::visit::dollars()
     }
 }
 

@@ -56,6 +56,15 @@ fn import(s: &mut Session, path: &Path) -> Result<ItemId> {
     r["items"][0].as_u64().map(ItemId).ok_or_else(|| EngineError::Other(format!("{} could not be imported", path.display())))
 }
 
+/// `title`, numbered when a sequence has that name: a film made again stands beside the one before.
+fn free_name(s: &Session, title: &str) -> String {
+    let taken = |name: &str| s.project.sequences().any(|q| q.name == name);
+    if !taken(title) {
+        return title.to_owned();
+    }
+    (2..).map(|n| format!("{title} ({n})")).find(|name| !taken(name)).unwrap_or_default()
+}
+
 /// Make the sequence and open it. Returns it.
 pub fn land(s: &mut Session, made: &Explainer) -> Result<ItemId> {
     if made.parts.is_empty() {
@@ -67,7 +76,7 @@ pub fn land(s: &mut Session, made: &Explainer) -> Result<ItemId> {
         let music = made.music.as_ref().map(|(m, db)| import(s, m).map(|m| (m, *db))).transpose()?;
 
         let fps = made.rate.num as f64 / made.rate.den.max(1) as f64;
-        let title = if made.title.trim().is_empty() { "Explainer" } else { made.title.trim() };
+        let title = free_name(s, if made.title.trim().is_empty() { "Explainer" } else { made.title.trim() });
         let size = json!({"name": title, "width": made.width, "height": made.height, "fps": fps, "video": 1, "audio": if music.is_some() { 2 } else { 1 }});
         let sequence = s.execute("file.newSequence", size)?["sequence"].as_u64().map(ItemId).ok_or_else(|| other("the sequence could not be made"))?;
         let q = s.active_sequence().ok_or(EngineError::NoSequence)?;

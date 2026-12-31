@@ -292,7 +292,7 @@ impl WebPage {
             window.orderFrontRegardless();
         } else {
             window.setContentView(Some(&view));
-            window.orderBack(None);
+            // Never put on screen: pictures come out the same, and the screen would go on listing it after it is closed.
         }
         // SAFETY: on the main thread.
         let apart = unsafe { WKContentWorld::worldWithName(&NSString::from_str("gradespace"), main) };
