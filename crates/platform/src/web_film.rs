@@ -18,14 +18,14 @@ use filmcraft_time::FrameRate;
 use crate::web_page::{Picture, WebPage};
 
 /// Pictures that may wait for the encoder; one of 1920 by 1080 is 8 MB.
-const MOST_WAITING: usize = 8;
+pub(crate) const MOST_WAITING: usize = 8;
 /// How long the page may take over one step.
 const PATIENCE: Duration = Duration::from_secs(30);
 /// How many moments are looked at before drawing.
 const LOOKS: usize = 7;
 /// Every so many pictures a small one is kept, about this wide or high.
-const SMALL_EVERY: u64 = 10;
-const SMALL: usize = 420;
+pub(crate) const SMALL_EVERY: u64 = 10;
+pub(crate) const SMALL: usize = 420;
 
 /// What to draw.
 #[derive(Clone, Debug)]
@@ -60,8 +60,8 @@ pub struct Small {
 }
 
 /// `p` made smaller by a whole number, each pixel the mean of those it stands for.
-fn small(at: u64, p: &Picture) -> Small {
-    let by = p.width.max(p.height).div_ceil(SMALL).max(1);
+pub(crate) fn small(at: u64, p: &Picture, most: usize) -> Small {
+    let by = p.width.max(p.height).div_ceil(most).max(1);
     let (width, height) = (p.width / by, p.height / by);
     let mut rgba = Vec::with_capacity(width * height * 4);
     for y in 0..height {
@@ -80,9 +80,24 @@ fn small(at: u64, p: &Picture) -> Small {
     Small { at, width, height, rgba: Arc::new(rgba) }
 }
 
-enum Sent {
-    Picture(Picture),
+pub(crate) enum Sent {
+    /// A picture and how many times it is shown.
+    Picture(Picture, u64),
     End,
+}
+
+/// What the encoder's thread leaves behind when it is over.
+pub(crate) type Written = Arc<Mutex<Option<Result<PathBuf, String>>>>;
+
+/// Start writing a film: pictures go in through the sender, and `waiting` counts those not written yet.
+pub(crate) fn writer(film: FilmWriter, waiting: &Arc<AtomicUsize>, written: &Written) -> Result<Sender<Sent>, String> {
+    let (to, from) = channel();
+    let (waiting, written) = (waiting.clone(), written.clone());
+    let spawned = std::thread::Builder::new().name("gradespace-scene".into()).spawn(move || {
+        let outcome = write(film, &from, &waiting);
+        *written.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
+    });
+    spawned.map(|_| to).map_err(|e| format!("the scene could not be saved: {e}"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,7 +123,7 @@ struct Inner {
     faults: RefCell<Vec<String>>,
     to: RefCell<Option<Sender<Sent>>>,
     waiting: Arc<AtomicUsize>,
-    written: Arc<Mutex<Option<Result<PathBuf, String>>>>,
+    written: Written,
     small: RefCell<Option<Small>>,
     outcome: RefCell<Option<Outcome>>,
 }
@@ -133,8 +148,8 @@ impl Drop for WebFilm {
 fn write(mut film: FilmWriter, from: &Receiver<Sent>, waiting: &AtomicUsize) -> Result<PathBuf, String> {
     loop {
         match from.recv() {
-            Ok(Sent::Picture(p)) => {
-                let pushed = film.push(&p.rgbx);
+            Ok(Sent::Picture(p, times)) => {
+                let pushed = (0..times).try_for_each(|_| film.push(&p.rgbx));
                 waiting.fetch_sub(1, Ordering::Relaxed);
                 pushed.map_err(|e| e.to_string())?;
             }
@@ -280,16 +295,10 @@ impl Inner {
             Ok(film) => film,
             Err(e) => return self.end(Err(format!("the scene could not be saved: {e}"))),
         };
-        let (to, from) = channel();
-        let (waiting, written) = (self.waiting.clone(), self.written.clone());
-        let spawned = std::thread::Builder::new().name("gradespace-scene".into()).spawn(move || {
-            let outcome = write(film, &from, &waiting);
-            *written.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
-        });
-        if let Err(e) = spawned {
-            return self.end(Err(format!("the scene could not be saved: {e}")));
+        match writer(film, &self.waiting, &self.written) {
+            Ok(to) => *self.to.borrow_mut() = Some(to),
+            Err(e) => return self.end(Err(e)),
         }
-        *self.to.borrow_mut() = Some(to);
         self.page.show_text(&self.order.html);
         self.at(Step::Load(false));
     }
@@ -320,11 +329,11 @@ impl Inner {
                 match picture {
                     Ok(p) => {
                         if n % SMALL_EVERY == SMALL_EVERY - 1 {
-                            *me.small.borrow_mut() = Some(small(n, &p));
+                            *me.small.borrow_mut() = Some(small(n, &p, SMALL));
                         }
                         me.waiting.fetch_add(1, Ordering::Relaxed);
                         if let Some(to) = me.to.borrow().as_ref() {
-                            let _ = to.send(Sent::Picture(p));
+                            let _ = to.send(Sent::Picture(p, 1));
                         }
                         me.at(Step::Draw(n + 1));
                         me.go_on();
@@ -345,7 +354,7 @@ mod tests {
         // left half red, right half blue
         let (width, height) = (1080, 1920);
         let rgbx = (0..width * height).flat_map(|i| if i % width < width / 2 { [200, 0, 0, 0] } else { [0, 0, 100, 0] }).collect();
-        let s = small(9, &Picture { width, height, rgbx });
+        let s = small(9, &Picture { width, height, rgbx }, SMALL);
         assert_eq!((s.at, s.width, s.height, s.rgba.len()), (9, 216, 384, 216 * 384 * 4));
         assert_eq!((&s.rgba[..4], &s.rgba[s.rgba.len() - 4..]), (&[200, 0, 0, 255][..], &[0, 0, 100, 255][..]));
     }

@@ -10,7 +10,7 @@
 
 #![allow(unsafe_code)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 
 use block2::{DynBlock, RcBlock};
@@ -18,14 +18,17 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{NSBackingStoreType, NSImage, NSWindow, NSWindowStyleMask};
+use objc2_app_kit::{NSBackingStoreType, NSFloatingWindowLevel, NSImage, NSWindow, NSWindowStyleMask};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, kCGColorSpaceSRGB};
-use objc2_foundation::{NSError, NSNumber, NSString, NSURL, NSURLRequest};
+use objc2_foundation::{NSError, NSNumber, NSRunLoop, NSRunLoopCommonModes, NSString, NSTimer, NSURL, NSURLRequest};
 use objc2_web_kit::{
-    WKContentWorld, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKSnapshotConfiguration, WKWebView, WKWebViewConfiguration,
-    WKWebsiteDataStore,
+    WKContentWorld, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate, WKNavigationType, WKSnapshotConfiguration, WKWebView,
+    WKWebViewConfiguration, WKWebsiteDataStore,
 };
+
+/// How high the page of a website is, in points.
+const SITE_HEIGHT: f64 = 720.0;
 
 /// One picture of a page: rows from the top, four bytes a pixel (red, green, blue, unused).
 #[derive(Clone, PartialEq, Eq)]
@@ -48,6 +51,8 @@ pub enum Reach {
     Nowhere,
     /// This website and its subdomains, such as `example.com`.
     Site(String),
+    /// Any website: only while the person's own hands are on it, to sign in for instance.
+    Anywhere,
 }
 
 impl Reach {
@@ -61,6 +66,7 @@ impl Reach {
     fn allows(&self, address: &str) -> bool {
         match self {
             Self::Nowhere => address == "about:blank",
+            Self::Anywhere => host(address).is_some() || address == "about:blank",
             Self::Site(site) => host(address).is_some_and(|h| h == *site || h.strip_suffix(site.as_str()).is_some_and(|rest| rest.ends_with('.'))),
         }
     }
@@ -80,6 +86,8 @@ struct Limits {
     reach: RefCell<Reach>,
     /// The last address it refused, until someone asks.
     refused: RefCell<Option<String>>,
+    /// Whether forms that send something may be sent: only by the person.
+    sends: Cell<bool>,
 }
 
 define_class!(
@@ -96,20 +104,52 @@ define_class!(
     // SAFETY: the method has the signature the protocol gives it.
     unsafe impl WKNavigationDelegate for Guard {
         #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
-        fn decide(&self, _view: &WKWebView, action: &WKNavigationAction, answer: &DynBlock<dyn Fn(WKNavigationActionPolicy)>) {
+        fn decide(&self, view: &WKWebView, action: &WKNavigationAction, answer: &DynBlock<dyn Fn(WKNavigationActionPolicy)>) {
             // SAFETY: plain getters, on the main thread.
-            let (address, part) = unsafe { (action.request().URL().and_then(|u| u.absoluteString()), action.targetFrame().is_some_and(|f| !f.isMainFrame())) };
-            let address = address.map(|a| a.to_string()).unwrap_or_default();
-            let reach = self.ivars().reach.borrow();
+            let (request, frame, form) = unsafe { (action.request(), action.targetFrame(), action.navigationType() == WKNavigationType::FormSubmitted) };
+            // SAFETY: as above.
+            let part = frame.as_ref().is_some_and(|f| unsafe { !f.isMainFrame() });
+            let address = request.URL().and_then(|u| u.absoluteString()).map(|a| a.to_string()).unwrap_or_default();
+            let sends = form && request.HTTPMethod().is_none_or(|m| !m.to_string().eq_ignore_ascii_case("GET"));
+            let reach = self.ivars().reach.borrow().clone();
             // A frame inside a website, such as a player, is part of that website's page.
-            let fine = reach.allows(&address) || (part && *reach != Reach::Nowhere);
+            let mut fine = (reach.allows(&address) || (part && reach != Reach::Nowhere)) && (!sends || self.ivars().sends.get());
             if !fine {
                 *self.ivars().refused.borrow_mut() = Some(address);
+            } else if frame.is_none() {
+                // a link that asks for a window of its own opens in this one
+                fine = false;
+                // SAFETY: as above.
+                unsafe { view.loadRequest(&request) };
             }
             answer.call((if fine { WKNavigationActionPolicy::Allow } else { WKNavigationActionPolicy::Cancel },));
         }
     }
 );
+
+/// Where websites keep cookies and sign-ins: in memory, forgotten when the last copy goes.
+#[derive(Clone, Debug)]
+pub struct Cookies(Retained<WKWebsiteDataStore>);
+
+impl Cookies {
+    /// None yet. `None` off the main thread.
+    pub fn new() -> Option<Self> {
+        let main = MainThreadMarker::new()?;
+        // SAFETY: plain construction on the main thread.
+        Some(Self(unsafe { WKWebsiteDataStore::nonPersistentDataStore(main) }))
+    }
+}
+
+/// How a page's window is made.
+struct Looks<'a> {
+    /// In points.
+    inside: CGSize,
+    /// In pixels.
+    picture: (usize, usize),
+    cookies: &'a Cookies,
+    /// The window's title, when it is one the person sees and uses.
+    title: Option<&'a str>,
+}
 
 /// A page in a window of its own.
 #[derive(Debug)]
@@ -117,40 +157,88 @@ pub struct WebPage {
     window: Retained<NSWindow>,
     view: Retained<WKWebView>,
     guard: Retained<Guard>,
+    /// Where scripts run that the page cannot see. WebKit forgets the world, and what they left in it, unless it is held.
+    apart: Retained<WKContentWorld>,
     size: (usize, usize),
 }
 
 impl WebPage {
-    /// An empty page of `width` by `height`. Nothing it stores (cookies, sign-ins) outlives it. `None` off the main
-    /// thread.
+    /// An empty page of `width` by `height`, out of sight. Nothing it stores (cookies, sign-ins) outlives it. `None` off
+    /// the main thread.
     pub fn new(width: usize, height: usize) -> Option<Self> {
+        let inside = CGSize::new(width as f64, height as f64);
+        Self::make(&Looks { inside, picture: (width, height), cookies: &Cookies::new()?, title: None })
+    }
+
+    /// An empty window for a website, on screen and above the others, whose pictures are `width` by `height`.
+    pub fn on_screen(width: usize, height: usize, title: &str, cookies: &Cookies) -> Option<Self> {
+        // high enough to read and low enough for a small screen; an upright one is as wide as a phone
+        let across = SITE_HEIGHT * width as f64 / height.max(1) as f64;
+        Self::make(&Looks { inside: CGSize::new(across.round(), SITE_HEIGHT), picture: (width, height), cookies, title: Some(title) })
+    }
+
+    fn make(looks: &Looks<'_>) -> Option<Self> {
         let main = MainThreadMarker::new()?;
-        let frame = CGRect::new(CGPoint::new(-8_000.0, -8_000.0), CGSize::new(width as f64, height as f64));
+        let frame = CGRect::new(CGPoint::new(-8_000.0, -8_000.0), looks.inside);
+        let style = if looks.title.is_some() { NSWindowStyleMask::Titled | NSWindowStyleMask::Closable } else { NSWindowStyleMask::Borderless };
         // SAFETY: plain construction on the main thread, which `main` proves.
         let (window, view) = unsafe {
-            let window = NSWindow::initWithContentRect_styleMask_backing_defer(
-                NSWindow::alloc(main),
-                frame,
-                NSWindowStyleMask::Borderless,
-                NSBackingStoreType::Buffered,
-                false,
-            );
+            let window = NSWindow::initWithContentRect_styleMask_backing_defer(NSWindow::alloc(main), frame, style, NSBackingStoreType::Buffered, false);
             // The window is ours to free; without this, closing it frees it a second time.
             window.setReleasedWhenClosed(false);
             let setup = WKWebViewConfiguration::new(main);
-            setup.setWebsiteDataStore(&WKWebsiteDataStore::nonPersistentDataStore(main));
+            setup.setWebsiteDataStore(&looks.cookies.0);
+            if looks.title.is_some() {
+                // websites know the engine by Safari's name, and send a plain page to one they do not know
+                setup.setApplicationNameForUserAgent(Some(&NSString::from_str("Version/18.0 Safari/605.1.15")));
+            }
             let inside = CGRect::new(CGPoint::new(0.0, 0.0), frame.size);
             let view = WKWebView::initWithFrame_configuration(WKWebView::alloc(main), inside, &setup);
             (window, view)
         };
-        let guard = Guard::alloc(main).set_ivars(Limits { reach: RefCell::new(Reach::Nowhere), refused: RefCell::new(None) });
+        let guard = Guard::alloc(main).set_ivars(Limits { reach: RefCell::new(Reach::Nowhere), refused: RefCell::new(None), sends: Cell::new(false) });
         // SAFETY: `NSObject`'s own initialiser. The view keeps a weak reference, and `guard` lives as long as the view.
         let guard: Retained<Guard> = unsafe { msg_send![super(guard), init] };
         // SAFETY: as above.
         unsafe { view.setNavigationDelegate(Some(ProtocolObject::from_ref(&*guard))) };
         window.setContentView(Some(&view));
-        window.orderBack(None);
-        Some(Self { window, view, guard, size: (width, height) })
+        if let Some(title) = looks.title {
+            window.setTitle(&NSString::from_str(title));
+            window.setLevel(NSFloatingWindowLevel);
+            window.center();
+            window.orderFrontRegardless();
+        } else {
+            window.orderBack(None);
+        }
+        // SAFETY: on the main thread.
+        let apart = unsafe { WKContentWorld::worldWithName(&NSString::from_str("gradespace"), main) };
+        Some(Self { window, view, guard, apart, size: looks.picture })
+    }
+
+    /// Whether the window is still open; the person can close one that is on screen.
+    pub fn open_still(&self) -> bool {
+        self.window.isVisible()
+    }
+
+    /// How wide and high the page is to itself.
+    pub fn points(&self) -> (f64, f64) {
+        let size = self.view.frame().size;
+        (size.width, size.height)
+    }
+
+    pub fn title(&self, title: &str) {
+        self.window.setTitle(&NSString::from_str(title));
+    }
+
+    /// Give the page to the person (`true`), who may go anywhere and send forms, or take it back, which keeps it to the
+    /// website of `home`.
+    pub fn hands(&self, theirs: bool, home: &str) {
+        let limits = self.guard.ivars();
+        limits.sends.set(theirs);
+        *limits.reach.borrow_mut() = if theirs { Reach::Anywhere } else { Reach::site_of(home).unwrap_or(Reach::Nowhere) };
+        if theirs {
+            self.window.makeKeyAndOrderFront(None);
+        }
     }
 
     /// Loads a page of ours. It has no address, so it can reach no files; its own text says whether it may reach the
@@ -191,6 +279,17 @@ impl WebPage {
     /// Runs the body of an async function in the page. It answers with a string, or nothing.
     pub fn run(&self, script: &str, done: impl FnOnce(Result<Option<String>, String>) + 'static) {
         let Some(main) = MainThreadMarker::new() else { return };
+        // SAFETY: on the main thread.
+        let world = unsafe { WKContentWorld::pageWorld(main) };
+        self.run_in(&world, script, done);
+    }
+
+    /// The same, where the page's own scripts cannot see or change what runs.
+    pub fn run_apart(&self, script: &str, done: impl FnOnce(Result<Option<String>, String>) + 'static) {
+        self.run_in(&self.apart, script, done);
+    }
+
+    fn run_in(&self, world: &WKContentWorld, script: &str, done: impl FnOnce(Result<Option<String>, String>) + 'static) {
         let done = std::cell::Cell::new(Some(done));
         let answer = RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
             let Some(done) = done.take() else { return };
@@ -203,8 +302,7 @@ impl WebPage {
         });
         // SAFETY: on the main thread; the block has the type the method asks for and WebKit keeps its own copy.
         unsafe {
-            let world = WKContentWorld::pageWorld(main);
-            self.view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(&NSString::from_str(script), None, None, &world, Some(&answer));
+            self.view.callAsyncJavaScript_arguments_inFrame_inContentWorld_completionHandler(&NSString::from_str(script), None, None, world, Some(&answer));
         }
     }
 
@@ -232,6 +330,28 @@ impl WebPage {
             setup.setAfterScreenUpdates(true);
             self.view.takeSnapshotWithConfiguration_completionHandler(Some(&setup), &answer);
         }
+    }
+}
+
+/// Calls something about sixty times a second on the main thread, whatever the app's own windows do.
+#[derive(Debug)]
+pub(crate) struct Beat(Retained<NSTimer>);
+
+impl Beat {
+    pub(crate) fn new(work: impl Fn() + 'static) -> Self {
+        let block = RcBlock::new(move |_: NonNull<NSTimer>| work());
+        // SAFETY: the block is only called on this thread, whose run loop the timer is added to; the timer keeps its own
+        // copy.
+        let timer = unsafe { NSTimer::timerWithTimeInterval_repeats_block(1.0 / 60.0, true, &block) };
+        // SAFETY: a plain call; the common modes go on while a menu is open.
+        unsafe { NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
+        Self(timer)
+    }
+}
+
+impl Drop for Beat {
+    fn drop(&mut self) {
+        self.0.invalidate();
     }
 }
 
@@ -281,6 +401,7 @@ mod tests {
             assert!(!site.allows(not), "{not}");
         }
         assert!(!Reach::Nowhere.allows("https://example.com/"));
+        assert!(Reach::Anywhere.allows("https://accounts.example.org/") && !Reach::Anywhere.allows("file:///etc/hosts"));
         assert_eq!(Reach::site_of("file:///Users"), None);
     }
 }

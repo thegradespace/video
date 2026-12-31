@@ -59,6 +59,8 @@ pub mod videotoolbox_encode;
 pub mod web_film;
 #[cfg(target_os = "macos")]
 pub mod web_page;
+#[cfg(target_os = "macos")]
+pub mod web_visit;
 
 pub use hybrid::HybridDecoder;
 
