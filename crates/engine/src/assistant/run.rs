@@ -5,10 +5,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use filmcraft_assistant::{Edge, Edit, Lane, Place, Range, Shot, sounds};
-use filmcraft_project::{ClipId, ItemId, Param, ParamValue, Project, Sequence, Track, TrackId, TrackItem};
+use filmcraft_project::{ClipId, ItemId, ParamValue, Project, Sequence, Track, TrackId, TrackItem};
 use filmcraft_time::{FrameRate, Tick, TimeRange};
 use serde_json::json;
 
+use super::clock::{Clock, Shift};
+use super::picture::{Set, is_adjustment, look_name};
 use super::{Camera, MAIN_EDIT, Mark, On, Study, Target, copy_of, heard, other, pieces, sound_of, span};
 use crate::{EngineError, Result, Session};
 
@@ -47,20 +49,27 @@ pub fn land(s: &mut Session, study: &Study, done: &Done, label: &str) -> Result<
     Ok(())
 }
 
-/// The order changes are made in: what adds clips first, what shortens the film late, and what
-/// belongs to the finished film's ends last.
+/// The order changes are made in: what takes away first, then the frame, what adds clips, what
+/// changes the film's times, and last what depends on the times that come out.
 fn turn(e: &Edit) -> u8 {
     match e {
-        Edit::AddSound { .. } | Edit::AddPicture { .. } => 0,
-        Edit::SpeechFrom(_) => 1,
-        Edit::Angles(_) => 2,
-        Edit::Volume { .. } => 3,
-        Edit::Dissolve { .. } => 4,
-        Edit::Title { .. } | Edit::EffectSound { .. } => 5,
-        Edit::MusicUnder { .. } => 6,
-        Edit::Remove(_) => 7,
-        Edit::Captions => 8,
-        Edit::Fade { .. } => 9,
+        Edit::TakeOut { .. } | Edit::ChangeTitle { .. } => 0,
+        Edit::Shape { .. } => 1,
+        Edit::AddSound { .. } | Edit::AddPicture { .. } => 2,
+        Edit::SpeechFrom(_) => 3,
+        Edit::Angles(_) => 4,
+        Edit::Volume { .. } => 5,
+        Edit::Dissolve { .. } => 6,
+        Edit::Title { .. } | Edit::EffectSound { .. } => 7,
+        Edit::Remove(_) => 8,
+        Edit::Speed { .. } => 9,
+        Edit::Move { .. } => 10,
+        Edit::MusicUnder { .. } => 11,
+        Edit::Zoom { .. } => 12,
+        Edit::Look { .. } => 13,
+        Edit::MovingWords { .. } => 14,
+        Edit::Captions(_) => 15,
+        Edit::Fade { .. } => 16,
     }
 }
 
@@ -134,27 +143,34 @@ fn without(r: TimeRange, covers: &[TimeRange]) -> Vec<TimeRange> {
     left
 }
 
-struct Hands<'a> {
-    study: &'a Study,
-    s: Session,
+pub(super) struct Hands<'a> {
+    pub(super) study: &'a Study,
+    pub(super) s: Session,
     folder: &'a Path,
-    /// Files put in the film by this run, by their id in the material.
-    added: BTreeMap<String, Vec<ClipId>>,
+    /// Files put in the film by this run, by their id in the material: the file and its tracks.
+    added: BTreeMap<String, (ItemId, Vec<TrackId>)>,
+    pub(super) clock: Clock,
+    /// The frame has a new shape, so what is laid over it fills it.
+    pub(super) reshaped: bool,
 }
 
 impl Study {
     /// Make `edits` on a fresh copy of the film. A change that cannot be made is left out and the
     /// reason given. Sounds the app makes itself are written to `folder`.
     pub fn run(&self, edits: &[&Edit], folder: &Path) -> Result<Done> {
-        let mut h = Hands { study: self, s: copy_of(&self.s, self.s.project.clone()), folder, added: BTreeMap::new() };
+        let film = self.s.active_sequence().map(|q| q.duration()).unwrap_or_default();
+        let s = copy_of(&self.s, self.s.project.clone());
+        let mut h = Hands { study: self, s, folder, added: BTreeMap::new(), clock: Clock::new(film), reshaped: false };
         let mut failed: Vec<Option<String>> = vec![None; edits.len()];
         let mut order: Vec<usize> = (0..edits.len()).collect();
         order.sort_by_key(|i| edits.get(*i).map(|e| turn(e)));
         for i in order {
             let Some(edit) = edits.get(i) else { continue };
             let mark = h.s.undo_mark();
+            let clock = h.clock.clone();
             if let Err(e) = h.make(edit) {
                 h.s.revert_to(mark);
+                h.clock = clock;
                 if let Some(slot) = failed.get_mut(i) {
                     *slot = Some(e.to_string());
                 }
@@ -162,6 +178,7 @@ impl Study {
             // each try starts with an empty history, so a long list cannot push a mark out of it
             h.s.history.clear();
         }
+        h.drop_unused();
         let sequence = h.s.state.active_sequence.ok_or(EngineError::NoSequence)?;
         Ok(Done { project: h.s.project.clone(), sequence, failed })
     }
@@ -188,7 +205,38 @@ impl Study {
             Edit::SpeechFrom(id) => clips(self.sounds(q, id), "Keep this sound"),
             Edit::Remove(ranges) => ranges.iter().map(|r| Mark { on: On::All, range: ticks(rate, *r), text: "Cut".into() }).collect(),
             Edit::Title { text, at, .. } => one(On::Above, ticks(rate, *at), text.lines().next().unwrap_or_default()),
-            Edit::Captions => one(On::Above, film, "Captions"),
+            Edit::Captions(_) => one(On::Above, film, "Captions"),
+            Edit::ChangeTitle { clip, text, at, .. } => {
+                let Some(Target::Over(c)) = self.targets.get(clip) else { return Vec::new() };
+                let Some((t, i)) = q.find_item(*c) else { return Vec::new() };
+                let text = text.as_deref().and_then(|t| t.lines().next()).unwrap_or(&i.name).to_owned();
+                vec![Mark { on: On::Track(t), range: at.map_or(i.range(), |r| ticks(rate, r)), text }]
+            }
+            Edit::MovingWords { at, .. } => at.iter().map(|r| Mark { on: On::Above, range: ticks(rate, *r), text: "Moving words".into() }).collect(),
+            Edit::Zoom { at, percent, .. } => one(On::Above, ticks(rate, *at), &format!("Zoom {percent:.0}%")),
+            Edit::Speed { at, percent } => one(On::All, ticks(rate, *at), &format!("{percent:.0}% speed")),
+            Edit::Look { look, at, .. } => one(On::Above, at.map_or(film, |r| ticks(rate, r)), look_name(*look)),
+            Edit::Shape { .. } => Vec::new(),
+            Edit::Move { from, to } => {
+                let r = ticks(rate, *from);
+                let to = ticks(rate, Range { from: *to, to: *to }).start;
+                let long = rate.frame_duration();
+                vec![
+                    Mark { on: On::All, range: r, text: "Moves".into() },
+                    Mark { on: On::All, range: TimeRange::new(to.min((film.end() - long).max(Tick::ZERO)), long), text: "To here".into() },
+                ]
+            }
+            Edit::TakeOut { clips: ids, captions } => {
+                let over = |id: &String| match self.targets.get(id) {
+                    Some(Target::Over(c) | Target::Picture(c)) => vec![*c],
+                    _ => self.sounds(q, id),
+                };
+                let mut out = clips(ids.iter().flat_map(over).collect(), "Take out");
+                if *captions {
+                    out.extend(one(On::Above, film, "Take out captions"));
+                }
+                out
+            }
             Edit::AddSound { clip, at, .. } => one(On::Below, ticks(rate, *at), name(clip)),
             Edit::AddPicture { clip, at } => one(On::Above, ticks(rate, *at), name(clip)),
             Edit::EffectSound { kind, at } => one(On::Below, effect_range(rate, *kind, *at), sound_name(*kind)),
@@ -212,12 +260,17 @@ impl Study {
             }
             Some(Target::Picture(c)) => q.find_item(*c).map(|(_, v)| sound_of(q, v)).unwrap_or_default(),
             Some(Target::Sound(t, item)) => q.track(*t).map(|t| pieces(t, *item).map(|i| i.id).collect()).unwrap_or_default(),
-            Some(Target::File(_)) | None => Vec::new(),
+            Some(Target::File(_) | Target::Over(_)) | None => Vec::new(),
         }
+    }
+
+    /// Whether the film had this track before any change.
+    pub(super) fn knows(&self, track: TrackId) -> bool {
+        self.s.active_sequence().is_some_and(|q| q.track(track).is_some())
     }
 }
 
-fn ticks(rate: FrameRate, r: Range) -> TimeRange {
+pub(super) fn ticks(rate: FrameRate, r: Range) -> TimeRange {
     let at = |s: f64| rate.snap_nearest(Tick::from_seconds_f64(s.max(0.0)));
     let start = at(r.from);
     TimeRange::from_bounds(start, at(r.to).max(start + rate.frame_duration()))
@@ -246,7 +299,7 @@ fn locked(q: &Sequence) -> bool {
 }
 
 impl Hands<'_> {
-    fn film(&self) -> Result<&Sequence> {
+    pub(super) fn film(&self) -> Result<&Sequence> {
         self.s.active_sequence().ok_or(EngineError::NoSequence)
     }
 
@@ -263,16 +316,34 @@ impl Hands<'_> {
                 if locked(self.film()?) {
                     return Err(other("a track is locked, so the film cannot be cut without losing its timing"));
                 }
-                let ranges = ranges.iter().map(|r| ticks(rate, *r)).collect();
+                let mut ranges: Vec<TimeRange> = ranges.iter().flat_map(|r| self.clock.now(ticks(rate, *r))).collect();
+                ranges.sort_by_key(|r| std::cmp::Reverse(r.start));
+                for r in &ranges {
+                    self.clock.cut(*r);
+                }
                 crate::transcript::remove_ranges(&mut self.s, "Cut", ranges).map(|_| ())
             }
-            Edit::Title { text, at, place } => self.title(text, ticks(rate, *at), *place),
-            Edit::Captions => {
-                if self.film()?.caption_tracks.iter().any(|t| !t.captions.is_empty()) {
-                    return Err(other("the film already has captions"));
-                }
-                self.s.execute("transcript.createCaptions", json!({"name": "Captions"})).map(|_| ())
+            Edit::Speed { at, percent } => {
+                let r = self.now(*at)?;
+                let to = rate.snap_nearest(Tick((r.duration.0 as f64 * 100.0 / percent).round() as i64)).max(rate.frame_duration());
+                self.shift("Speed", Shift::Speed { r, to })
             }
+            Edit::Move { from, to } => {
+                let r = self.now(*from)?;
+                let to = rate.snap_nearest(self.clock.point(Tick::from_seconds_f64(*to)));
+                if to >= r.start && to <= r.end() {
+                    return Err(other("it is there already"));
+                }
+                self.shift("Move", Shift::Move { r, to })
+            }
+            Edit::Shape { shape, keep } => self.shape(*shape, keep),
+            Edit::Look { look, percent, at } => self.look(*look, *percent, *at),
+            Edit::Zoom { at, percent, x, y, slow } => self.zoom(*at, *percent, (*x, *y), *slow),
+            Edit::ChangeTitle { clip, text, at, place } => self.change_title(clip, text.as_deref(), *at, *place),
+            Edit::MovingWords { at, ground, accent, big } => self.moving_words(at, *ground, *accent, big),
+            Edit::TakeOut { clips, captions } => self.take_out(clips, *captions),
+            Edit::Title { text, at, place } => self.title(text, ticks(rate, *at), *place),
+            Edit::Captions(c) => self.captions(c),
             Edit::AddSound { clip, at, db } => {
                 let placed = self.add(clip, ticks(rate, *at), false)?;
                 self.louder(&placed, *db)
@@ -294,7 +365,7 @@ impl Hands<'_> {
 
     fn sounds(&self, id: &str) -> Result<Vec<ClipId>> {
         let clips = match self.added.get(id) {
-            Some(c) => c.clone(),
+            Some((item, tracks)) => self.film()?.audio_tracks.iter().filter(|t| tracks.contains(&t.id)).flat_map(|t| pieces(t, *item)).map(|i| i.id).collect(),
             None => self.study.sounds(self.film()?, id),
         };
         if clips.is_empty() { Err(other("it has no sound in the film")) } else { Ok(clips) }
@@ -403,8 +474,44 @@ impl Hands<'_> {
                 Ok(())
             })?;
         }
-        self.added.entry(id.to_owned()).or_default().extend(&clips);
+        if picture && self.reshaped {
+            self.s.execute("clip.fillFrame", json!({"clips": clips.iter().map(|c| c.0).collect::<Vec<_>>()}))?;
+        }
+        let tracks: Vec<TrackId> = self.film()?.audio_tracks.iter().filter(|t| t.items.iter().any(|i| clips.contains(&i.id))).map(|t| t.id).collect();
+        self.added.entry(id.to_owned()).or_insert((item, Vec::new())).1.extend(tracks);
         Ok(clips)
+    }
+
+    /// Change when things happen, on every track.
+    fn shift(&mut self, label: &str, shift: Shift) -> Result<()> {
+        if locked(self.film()?) {
+            return Err(other("a track is locked, so the film cannot be changed without losing its timing"));
+        }
+        let project = self.s.project.clone();
+        let study = self.study;
+        self.s.edit_sequence(label, |q, ctx, _| {
+            let room = |i: &TrackItem| {
+                let all = project.item(i.item).map_or(i.source_in + i.duration, |x| crate::commands::full_duration(&study.s, x));
+                Tick(((all - i.source_in).0 as f64 / i.speed.abs().max(0.01)) as i64)
+            };
+            shift.apply(q, ctx, &room);
+            q.check().map_err(other)
+        })?;
+        self.clock.shift(&shift);
+        Ok(())
+    }
+
+    /// A skill's files that no change used do not stay in the project.
+    fn drop_unused(&mut self) {
+        let used = |p: &Project, id: ItemId| p.items.keys().filter_map(|k| p.sequence(*k)).any(|q| q.all_tracks().flat_map(|t| &t.items).any(|i| p.resolve_media(i.item).is_some_and(|r| r.0 == id)));
+        let gone: Vec<ItemId> = self.study.lent.iter().copied().filter(|id| !used(&self.s.project, *id)).collect();
+        if !gone.is_empty() {
+            let p = std::sync::Arc::make_mut(&mut self.s.project);
+            for id in gone {
+                p.items.remove(&id);
+                p.transcripts.remove(&id);
+            }
+        }
     }
 
     fn louder(&mut self, clips: &[ClipId], db: f64) -> Result<()> {
@@ -425,41 +532,18 @@ impl Hands<'_> {
     }
 
     fn title(&mut self, text: &str, at: TimeRange, place: Place) -> Result<()> {
-        let (w, h) = self.film().map(|q| (f64::from(q.settings.width), f64::from(q.settings.height)))?;
-        let lines = text.lines().count().max(1) as f64;
-        let longest = text.lines().map(|l| l.chars().count()).max().unwrap_or(1).max(1) as f64;
-        // a share of the frame, smaller when the longest line would not fit
-        let share = match place {
-            Place::Middle => 0.11,
-            Place::Top => 0.08,
-            Place::Lower => 0.065,
-        };
-        let size = (h.min(w) * share).min(w * 0.86 / (longest * 0.55));
-        let line = size * 1.2;
-        let first = match place {
-            Place::Middle => h / 2.0 - line * (lines - 1.0) / 2.0 + size * 0.35,
-            Place::Lower => h * 0.88 - line * (lines - 1.0),
-            Place::Top => h * 0.1 + size,
-        };
+        let frame = self.film().map(|q| (f64::from(q.settings.width), f64::from(q.settings.height)))?;
+        let set = Set::new(frame, text, place);
         let made = self.s.execute(
             "graphics.newText",
-            json!({"text": text, "newClip": true, "position": [w / 2.0, first], "size": size, "time": at.start.0, "seconds": at.duration.seconds()}),
+            json!({"text": text, "newClip": true, "position": [set.at.x, set.at.y], "size": set.size, "time": at.start.0, "seconds": at.duration.seconds()}),
         )?;
         let id = made["clip"].as_u64().map(ClipId).ok_or_else(|| other("the title could not be added"))?;
         self.s.edit_sequence("Title", |q, _, _| {
             let (_, clip) = q.find_item_mut(id).ok_or_else(|| other("the title could not be added"))?;
             clip.duration = at.duration;
             if let Some(layer) = clip.effect_mut(filmcraft_project::graphic::TEXT_LAYER) {
-                let settings = [
-                    ("align", ParamValue::Choice(1)),
-                    // readable on a bright picture
-                    ("shadow", ParamValue::Bool(true)),
-                    ("shadow_distance", ParamValue::Float(size * 0.03)),
-                    ("shadow_blur", ParamValue::Float(size * 0.25)),
-                ];
-                for (key, value) in settings {
-                    layer.params.insert(key.into(), Param::new(value));
-                }
+                set.onto(layer);
             }
             Ok(())
         })
@@ -552,7 +636,7 @@ impl Hands<'_> {
         };
         let mut work: Vec<(ClipId, &str)> = Vec::new();
         if lane != Lane::Sound {
-            let shown = q.video_tracks.iter().filter(|t| t.enabled).flat_map(|t| &t.items).filter(|i| i.enabled).collect();
+            let shown = q.video_tracks.iter().filter(|t| t.enabled).flat_map(|t| &t.items).filter(|i| i.enabled && !is_adjustment(&self.s.project, i)).collect();
             work.extend(ends(shown).into_iter().map(|c| (c, "sequence.applyVideoTransition")));
         }
         if lane != Lane::Picture {

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use filmcraft_assistant::{Clip, Line, Material, What};
 use filmcraft_audio_dsp::sync::{SyncOptions, find_offset};
 use filmcraft_media::MediaKind;
-use filmcraft_project::{ClipId, ItemId, Project, Sequence, Track, TrackId, TrackItem, Transcript};
+use filmcraft_project::{ClipId, ItemId, ItemKind, Project, Sequence, Track, TrackId, TrackItem, Transcript};
 use filmcraft_speech::{Options, Transcriber};
 use filmcraft_time::{Tick, TimeRange};
 use serde_json::json;
@@ -20,9 +20,12 @@ use serde_json::json;
 use crate::sync::{self, SyncClip};
 use crate::{EngineError, Result, Session};
 
+mod clock;
 mod ears;
+mod picture;
 mod run;
 mod stills;
+mod words;
 
 pub use ears::{Ears, download_ears, ears};
 pub use run::{Done, land};
@@ -67,6 +70,8 @@ struct Camera {
 enum Target {
     Camera(usize),
     Picture(ClipId),
+    /// A title or a layer above the picture.
+    Over(ClipId),
     /// Every piece of one file on one audio track.
     Sound(TrackId, ItemId),
     File(ItemId),
@@ -113,6 +118,8 @@ pub struct Study {
     cameras: Vec<Camera>,
     lined: Option<LinedUp>,
     material: Material,
+    /// Files of the chosen skill that the project did not have.
+    lent: Vec<ItemId>,
 }
 
 impl std::fmt::Debug for Study {
@@ -216,7 +223,27 @@ impl Study {
             cameras: Vec::new(),
             lined: None,
             material: Material::default(),
+            lent: Vec::new(),
         })
+    }
+
+    /// Bring a skill's files into the copy, so that they can be used. They reach the person's
+    /// project only with a change that uses them.
+    pub fn lend(&mut self, paths: &[std::path::PathBuf]) -> Result<()> {
+        let path_of = |i: &filmcraft_project::ProjectItem| match i.as_media().map(|m| &m.media) {
+            Some(filmcraft_project::MediaRef::File { path }) => Some(path.clone()),
+            _ => None,
+        };
+        let known: Vec<String> = self.s.project.items.values().filter_map(path_of).collect();
+        let new: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).filter(|p| !known.contains(p)).collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        let before: Vec<ItemId> = self.s.project.items.keys().copied().collect();
+        self.s.execute("file.import", json!({"paths": new, "imageSequence": false}))?;
+        self.lent = self.s.project.items.keys().copied().filter(|i| !before.contains(i)).collect();
+        self.s.history.clear();
+        Ok(())
     }
 
     /// A copy to work on in another thread: a session cannot be shared between threads.
@@ -229,6 +256,7 @@ impl Study {
             cameras: self.cameras.clone(),
             lined: self.lined.clone(),
             material: self.material.clone(),
+            lent: self.lent.clone(),
         }
     }
 
@@ -517,22 +545,23 @@ impl Study {
             height: q.settings.height,
             fps: q.settings.frame_rate.as_f64(),
             no_words,
+            captions: picture::captions_note(q),
             ..Material::default()
         };
         let mut targets = BTreeMap::new();
-        let mut add = |target: Target, name: &str, what: What, track: &str, r: TimeRange, sound: &[ClipId]| {
+        let mut add = |target: Target, name: &str, what: What, track: &str, r: TimeRange, sound: &[ClipId], note: String| {
             let file = matches!(what, What::File { .. });
             let heard =
                 span(q.all_tracks().flat_map(|t| &t.items).filter(|i| sound.contains(&i.id) && heard(q, i.id))).map(|r| (r.start.seconds(), r.end().seconds()));
             let id = format!("{}{}", if file { "F" } else { "C" }, targets.len() + 1);
-            m.clips.push(Clip { id: id.clone(), name: name.into(), what, track: track.into(), start: r.start.seconds(), end: r.end().seconds(), heard });
+            m.clips.push(Clip { id: id.clone(), name: name.into(), what, track: track.into(), start: r.start.seconds(), end: r.end().seconds(), heard, note });
             targets.insert(id, target);
         };
         for (n, c) in self.cameras.iter().enumerate() {
             if let Some(t) = q.track(c.track)
                 && let Some(r) = span(pieces(t, c.item))
             {
-                add(Target::Camera(n), &c.name, What::Camera, &t.name, r, &pieces(t, c.item).flat_map(|v| sound_of(q, v)).collect::<Vec<_>>());
+                add(Target::Camera(n), &c.name, What::Camera, &t.name, r, &pieces(t, c.item).flat_map(|v| sound_of(q, v)).collect::<Vec<_>>(), String::new());
             }
         }
         let camera = |t: TrackId, i: ItemId| self.cameras.iter().any(|c| c.track == t && c.item == i);
@@ -541,7 +570,19 @@ impl Study {
             for i in t.items.iter().filter(|i| i.enabled) {
                 let sound = sound_of(q, i);
                 if t.enabled && !camera(t.id, i.item) && with_picture.len() < MOST_CLIPS {
-                    add(Target::Picture(i.id), &i.name, What::Picture, &t.name, i.range(), &sound);
+                    let made = p.item(i.item).map(|x| &x.kind);
+                    let title = matches!(made, Some(ItemKind::Graphic { .. })).then(|| picture::title_of(i, q.settings.height)).flatten();
+                    if i.name == picture::WORDS {
+                        add(Target::Over(i.id), &i.name, What::Layer, &t.name, i.range(), &[], "the words as they are said".into());
+                    } else if let Some((text, place)) = title {
+                        let note = format!("says {}, place {}", serde_json::Value::from(text), format!("{place:?}").to_lowercase());
+                        add(Target::Over(i.id), &i.name, What::Title, &t.name, i.range(), &[], note);
+                    } else if picture::is_adjustment(p, i) {
+                        add(Target::Over(i.id), &i.name, What::Layer, &t.name, i.range(), &[], String::new());
+                    } else {
+                        let note = if (i.speed - 1.0).abs() > 0.004 { format!("at {:.0} per cent speed", i.speed * 100.0) } else { String::new() };
+                        add(Target::Picture(i.id), &i.name, What::Picture, &t.name, i.range(), &sound, note);
+                    }
                 }
                 with_picture.extend(sound);
             }
@@ -552,7 +593,7 @@ impl Study {
                 if !seen.contains(&i.item) {
                     seen.push(i.item);
                     let r = span(pieces(t, i.item)).unwrap_or(i.range());
-                    add(Target::Sound(t.id, i.item), &i.name, What::Sound, &t.name, r, &pieces(t, i.item).map(|i| i.id).collect::<Vec<_>>());
+                    add(Target::Sound(t.id, i.item), &i.name, What::Sound, &t.name, r, &pieces(t, i.item).map(|i| i.id).collect::<Vec<_>>(), String::new());
                 }
             }
         }
@@ -560,7 +601,7 @@ impl Study {
         for (id, item) in p.items.iter().filter(|(id, _)| !used.contains(id)).take(MOST_CLIPS) {
             if let Some(media) = item.as_media().filter(|m| !m.offline) {
                 let length = crate::commands::full_duration(&self.s, item);
-                add(Target::File(*id), &item.name, What::File { picture: media.info.has_video() }, "", TimeRange::new(Tick::ZERO, length), &[]);
+                add(Target::File(*id), &item.name, What::File { picture: media.info.has_video() }, "", TimeRange::new(Tick::ZERO, length), &[], String::new());
             }
         }
         m.lines = phrases(&crate::transcript::sequence_words(&self.s));

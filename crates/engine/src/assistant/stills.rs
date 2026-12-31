@@ -62,7 +62,7 @@ impl Study {
             let found: Vec<&TrackItem> = match target {
                 Target::Camera(n) => self.cameras.get(*n).and_then(|c| q.track(c.track).map(|t| pieces(t, c.item).collect())).unwrap_or_default(),
                 Target::Picture(c) => q.find_item(*c).map(|(_, i)| i).into_iter().collect(),
-                Target::Sound(..) | Target::File(_) => continue,
+                Target::Sound(..) | Target::File(_) | Target::Over(_) => continue,
             };
             // titles and colour mattes are described by their names
             let found: Vec<&TrackItem> = found.into_iter().filter(|i| self.shows_something(i.item)).collect();
