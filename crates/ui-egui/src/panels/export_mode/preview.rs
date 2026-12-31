@@ -319,12 +319,14 @@ pub(super) fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Re
             job.progress.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         } else {
             let mut p = export_params(app);
-            app.export_to(super::output_path(&app.ui.export), move |app, path| {
-                p["path"] = json!(path);
-                match app.session.execute("file.exportMedia", p) {
-                    Ok(v) => app.ui.status = tlf!("Exporting {path}", path = v["path"].as_str().unwrap_or("")),
-                    Err(e) => app.ui.status = e.to_string(),
-                }
+            app.with_all_clips(p.clone(), "Export", move |app| {
+                app.export_to(super::output_path(&app.ui.export), move |app, path| {
+                    p["path"] = json!(path);
+                    match app.session.execute("file.exportMedia", p) {
+                        Ok(v) => app.ui.status = tlf!("Exporting {path}", path = v["path"].as_str().unwrap_or("")),
+                        Err(e) => app.ui.status = e.to_string(),
+                    }
+                });
             });
         }
     }
@@ -334,12 +336,14 @@ pub(super) fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Re
             // the queue shows which preset an item came from
             p["preset"] = json!(app.ui.export.preset);
         }
-        app.export_to(super::output_path(&app.ui.export), move |app, path| {
-            p["path"] = json!(path);
-            match app.session.execute("export.queue.add", p) {
-                Ok(_) => app.ui.status = tl!("Added to the export queue").into(),
-                Err(e) => app.ui.status = e.to_string(),
-            }
+        app.with_all_clips(p.clone(), "Send to Queue", move |app| {
+            app.export_to(super::output_path(&app.ui.export), move |app, path| {
+                p["path"] = json!(path);
+                match app.session.execute("export.queue.add", p) {
+                    Ok(_) => app.ui.status = tl!("Added to the export queue").into(),
+                    Err(e) => app.ui.status = e.to_string(),
+                }
+            });
         });
     }
 }

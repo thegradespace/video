@@ -32,6 +32,7 @@ pub mod menu_dialogs;
 pub mod metadata;
 pub mod meters;
 pub mod misc;
+pub(crate) mod missing_clips;
 pub mod mixer;
 pub mod monitor;
 pub mod monitor_view;

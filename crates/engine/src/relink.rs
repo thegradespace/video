@@ -482,9 +482,15 @@ pub fn relink(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// `media.autoRelink`: `{from, to}` remaps a folder prefix; `{folder}` searches a folder tree.
+/// `items` limits it to those clips, and then also finds the ones made offline.
 pub fn auto_relink(s: &mut Session, p: &Value) -> Result<Value> {
     let o = MatchOptions::from_params(p);
-    let missing: Vec<Missing> = scan(&s.project, &s.media, &*s.services).into_iter().filter(|m| m.status == "missing").collect();
+    let only: Option<Vec<u64>> = p.get("items").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect());
+    let wanted = |m: &Missing| match &only {
+        Some(items) => items.contains(&m.item) && m.status != "proxyMissing",
+        None => m.status == "missing",
+    };
+    let missing: Vec<Missing> = scan(&s.project, &s.media, &*s.services).into_iter().filter(wanted).collect();
     let mut plans = Vec::new();
     let mut failed = Vec::new();
     if let (Some(from), Some(to)) = (str_p(p, "from"), str_p(p, "to")) {
@@ -780,7 +786,7 @@ pub fn commands() -> Vec<CommandSpec> {
             label: "Relink Moved Media",
             menu: &[],
             shortcut: None,
-            params: r#"{"from":str,"to":str}|{"folder":str} + match options"#,
+            params: r#"{"from":str,"to":str}|{"folder":str} + {"items":[id]?} + match options"#,
             enabled: always,
             run: auto_relink,
             journal: true,

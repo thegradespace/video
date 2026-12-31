@@ -70,7 +70,7 @@ fn words(app: &FilmcraftApp, state: FileState) -> (String, String) {
 }
 
 /// The warning's fill and line.
-fn warning(t: &Tokens) -> (Color32, Color32) {
+pub(crate) fn warning(t: &Tokens) -> (Color32, Color32) {
     if t.kind == ThemeKind::Light {
         (Color32::from_rgb(0xFF, 0xF1, 0xCC), Color32::from_rgb(0xB4, 0x7B, 0x00))
     } else {

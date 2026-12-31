@@ -249,6 +249,8 @@ pub struct FilmcraftApp {
     native_dialog: Option<native_dialogs::PendingDialog>,
     /// A save dialog's answer waiting for Replace or Cancel ([`native_dialogs`]).
     overwrite_prompt: Option<native_dialogs::PendingOverwrite>,
+    /// An export waiting for an answer about its missing clips ([`panels::missing_clips`]).
+    missing_prompt: Option<panels::missing_clips::PendingExport>,
     pub auto: automation::Registry,
     /// Bumped when the custom text edit target is (re)created, a sequence/document context
     /// changes, or a control request replaces `gfxEdit`. It is the replacement epoch of the

@@ -728,3 +728,84 @@ fn edl_media_relinked_at(fps: i64, rate: FrameRate) {
     assert_eq!(frame_rgba(&mut s, 6, 1.0).2, frame_rgba(&mut next_to_media, 6, 1.0).2, "same picture at {fps} fps");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+fn missing_in(s: &mut Session, params: serde_json::Value) -> Vec<(u64, u64, f64)> {
+    let r = s.execute("export.missingClips", params).unwrap();
+    r["clips"].as_array().unwrap().iter().map(|c| (c["item"].as_u64().unwrap(), c["uses"].as_u64().unwrap(), c["firstSeconds"].as_f64().unwrap())).collect()
+}
+
+/// The check before an export names the missing clips that export would use, and no others.
+#[test]
+fn export_check_lists_only_the_missing_clips_the_export_uses() {
+    let root = tmp_dir("export-check");
+    let (path, items) = saved_project(&root);
+    let (a, b) = (items[0].0, items[1].0);
+    let mut s = open(&path);
+    let seq = s.state.active_sequence.unwrap();
+    assert_eq!(missing_in(&mut s, json!({})), []);
+    // Moved while the project is open: the check asks the disk, not the last scan.
+    std::fs::rename(root.join("Media"), root.join("Elsewhere")).unwrap();
+    let both = missing_in(&mut s, json!({}));
+    assert_eq!(both.iter().map(|c| (c.0, c.1)).collect::<Vec<_>>(), [(a, 1), (b, 1)], "in timeline order: {both:?}");
+    assert!(both[0].2 < both[1].2);
+    // Only the exported range counts.
+    let late = json!({"range": "custom", "startSeconds": both[1].2, "endSeconds": both[1].2 + 0.1});
+    assert_eq!(missing_in(&mut s, late).iter().map(|c| c.0).collect::<Vec<_>>(), [b]);
+    // A clip that is switched off is not drawn, and a second use is counted.
+    let project = std::sync::Arc::make_mut(&mut s.project);
+    let q = project.sequence_mut(seq).unwrap();
+    let mut again = q.video_tracks[0].items[0].clone();
+    again.id = filmcraft_project::ClipId(9_999_999);
+    again.start = q.video_tracks[0].items[1].end();
+    q.video_tracks[0].items.push(again);
+    // Its sound still plays, so the clip still counts until that is off as well.
+    q.video_tracks[0].items[1].enabled = false;
+    assert_eq!(missing_in(&mut s, json!({})).iter().map(|c| (c.0, c.1)).collect::<Vec<_>>(), [(a, 2), (b, 1)]);
+    std::sync::Arc::make_mut(&mut s.project).sequence_mut(seq).unwrap().audio_tracks[0].items[1].enabled = false;
+    assert_eq!(missing_in(&mut s, json!({})).iter().map(|c| (c.0, c.1)).collect::<Vec<_>>(), [(a, 2)]);
+    // A hidden track draws nothing.
+    let project = std::sync::Arc::make_mut(&mut s.project);
+    for track in project.sequence_mut(seq).unwrap().all_tracks_mut() {
+        track.enabled = false;
+    }
+    assert_eq!(missing_in(&mut s, json!({})), []);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A missing clip inside a nested sequence counts, at the place the nest is on the timeline.
+#[test]
+fn export_check_looks_inside_nested_sequences() {
+    let root = tmp_dir("export-check-nest");
+    let (path, items) = saved_project(&root);
+    let mut s = open(&path);
+    let inner = s.state.active_sequence.unwrap();
+    let rate = s.sequence_rate();
+    let project = std::sync::Arc::make_mut(&mut s.project);
+    let settings = project.sequence(inner).unwrap().settings.clone();
+    let outer = project.new_sequence("Outer", settings, 1, 1, None);
+    let at = rate.tick_of(48);
+    let whole = filmcraft_time::TimeRange::new(filmcraft_time::Tick::ZERO, project.sequence(inner).unwrap().duration());
+    let nest = project.make_track_item(inner, filmcraft_project::TrackKind::Video, at, whole, rate).unwrap();
+    project.sequence_mut(outer).unwrap().video_tracks[0].items.push(nest);
+    std::fs::remove_file(root.join("Media/b.mov")).unwrap();
+    let found = missing_in(&mut s, json!({"sequence": outer.0}));
+    assert_eq!(found, [(items[1].0, 1, at.seconds())]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// "Find both clips": the named clips are found in the chosen folder, also after Offline All.
+#[test]
+fn auto_relink_finds_named_clips_that_were_made_offline() {
+    let root = tmp_dir("relink-named");
+    let (path, items) = saved_project(&root);
+    let ids: Vec<u64> = items.iter().map(|i| i.0).collect();
+    std::fs::rename(root.join("Media"), root.join("Elsewhere")).unwrap();
+    let mut s = open(&path);
+    s.execute("media.offlineAll", json!({})).unwrap();
+    let folder = root.join("Elsewhere").to_string_lossy().into_owned();
+    assert_eq!(s.execute("media.autoRelink", json!({"folder": folder})).unwrap()["relinked"], json!([]));
+    let r = s.execute("media.autoRelink", json!({"folder": folder, "items": ids})).unwrap();
+    assert_eq!(r["relinked"].as_array().unwrap().len(), 2, "{r}");
+    assert_eq!(missing_in(&mut s, json!({})), []);
+    let _ = std::fs::remove_dir_all(&root);
+}

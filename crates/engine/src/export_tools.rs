@@ -18,7 +18,7 @@
 //!   initially Match Source – Adaptive High Bitrate) to a default path next to the project.
 //!
 //! Commands: `export.presets.{list,get,save,delete,favorite,import,export}`, `export.formats`,
-//! `export.resolve`, `export.queue.{add,list,start,stop,cancel,retry,remove,move,clear}`,
+//! `export.resolve`, `export.missingClips`, `export.queue.{add,list,start,stop,cancel,retry,remove,move,clear}`,
 //! `export.quick`; `file.exportMedia` uses the same settings builder.
 
 use std::path::{Path, PathBuf};
@@ -1012,6 +1012,18 @@ fn quick(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(out)
 }
 
+/// `export.missingClips`: the clips this export would show as missing (see [`crate::export_missing`]).
+fn missing_clips(s: &mut Session, p: &Value) -> Result<Value> {
+    let cmd = "export.missingClips";
+    let seq = sequence_param(s, p, cmd)?;
+    let (_, mut settings) = settings_from_params(s, p, cmd)?;
+    let project = s.project.clone();
+    settings.range = range_with_warnings(s, &project, seq, p.get("range"), p, cmd)?.0;
+    let range = filmcraft_export::export_range(&project, seq, &settings).map_err(|e| EngineError::Other(e.to_string()))?;
+    let audio = settings.include_audio || !settings.has_video();
+    Ok(json!({"picture": settings.has_video(), "clips": crate::export_missing::list(s, seq, (range.start, range.end()), settings.has_video(), audio)}))
+}
+
 fn resolve(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "export.resolve";
     let seq = sequence_param(s, p, cmd)?;
@@ -1246,6 +1258,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         spec("export.presets.import", "Import Export Presets", r#"{"path":str}"#, always, presets_import, true),
         spec("export.presets.export", "Export Export Presets", r#"{"path":str,"names":[str]?}"#, always, presets_export, false),
         spec("export.formats", "List Export Formats", "{}", always, formats, false),
+        spec("export.missingClips", "List Missing Clips in Export", "{…settings params}", has_seq, missing_clips, false),
         spec("export.resolve", "Resolve Export Settings", "{…settings params, \"path\":str?}", has_seq, resolve, false),
         spec(
             "export.queue.add",
