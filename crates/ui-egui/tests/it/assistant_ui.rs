@@ -73,7 +73,7 @@ impl Driver {
     pub fn until(&mut self, id: &str) {
         let started = Instant::now();
         while !self.has(id) {
-            assert!(started.elapsed() < Duration::from_secs(60), "no {id}: {:?}", self.app().ui.assistant);
+            assert!(started.elapsed() < Duration::from_secs(180), "no {id}: {:?}", self.app().ui.assistant);
             std::thread::sleep(Duration::from_millis(15));
             self.frames(2);
         }

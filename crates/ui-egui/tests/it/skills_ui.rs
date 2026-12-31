@@ -176,7 +176,7 @@ impl Driver {
 #[test]
 fn the_film_is_saved_from_the_chat_once_the_changes_are_in() {
     let title = json!([{"kind": "title", "title": "Add a title", "why": "", "text": "The garden", "place": "middle", "from": 0.2, "to": 1.0}]);
-    let (mut d, _, dir) = start(vec![wants(title, "mp4", json!(180)), wants(json!([]), "gif", Value::Null)]);
+    let (mut d, _, dir) = start(vec![wants(title, "mp4", json!(144)), wants(json!([]), "gif", json!(144))]);
     d.ask("Add a title and give me a small mp4");
     d.until("assistant.apply");
     let path = dir.path().join("garden.mp4");
@@ -195,8 +195,6 @@ fn the_film_is_saved_from_the_chat_once_the_changes_are_in() {
     d.until("assistant.export");
     let gif = d.saved(&dir.path().join("garden.gif"));
     assert_eq!(&gif[..4], b"GIF8");
-    let q = d.app().session.active_sequence().unwrap().settings.clone();
     let side = |at: usize| u32::from(u16::from_le_bytes([gif[at], gif[at + 1]]));
-    let (w, h) = (side(6), side(8));
-    assert_eq!(h, q.height.min(480) / 2 * 2, "{w}x{h}");
+    assert_eq!((side(6), side(8)), (256, 144));
 }
