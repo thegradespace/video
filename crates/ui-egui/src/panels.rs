@@ -13,6 +13,8 @@ pub mod effect_controls;
 pub mod effects;
 pub mod essential_sound;
 pub mod events;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod explainer;
 pub mod export_mode;
 pub mod file_dialogs;
 pub mod frame_export;

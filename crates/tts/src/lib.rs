@@ -17,6 +17,7 @@ pub mod kokoro;
 pub mod neural;
 pub mod script;
 mod timing;
+pub use timing::by_length;
 
 use serde::Serialize;
 

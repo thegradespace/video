@@ -3,7 +3,7 @@
 use crate::{Spoken, script};
 
 /// Shares `seconds` out over the words of `text` by their length, for a voice that cannot tell.
-pub(crate) fn by_length(text: &str, seconds: f64) -> Vec<Spoken> {
+pub fn by_length(text: &str, seconds: f64) -> Vec<Spoken> {
     let written = script::words(text);
     let size = |w: &str| w.chars().count() as f64 + 1.0;
     let total: f64 = written.iter().map(|w| size(w)).sum();
