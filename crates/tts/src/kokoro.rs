@@ -13,6 +13,7 @@ mod layers;
 mod model;
 mod weights;
 
+use std::ops::Range;
 use std::path::Path;
 
 use crate::TtsError;
@@ -53,6 +54,11 @@ impl Kokoro {
 
     /// Speak `phonemes` with `voice` at `speed` (0.5–2). Deterministic for a given `seed`.
     pub fn speak(&self, phonemes: &str, voice: &VoicePack, speed: f64, seed: u64) -> Result<Vec<f32>, TtsError> {
+        self.speak_timed(phonemes, voice, speed, seed).map(|(samples, _)| samples)
+    }
+
+    /// As [`Kokoro::speak`], with the samples each word covers. Words are parted by spaces.
+    pub fn speak_timed(&self, phonemes: &str, voice: &VoicePack, speed: f64, seed: u64) -> Result<(Vec<f32>, Vec<Range<usize>>), TtsError> {
         if !(0.5..=2.0).contains(&speed) {
             return Err(TtsError::Invalid("speed must be between 0.5 and 2".into()));
         }
@@ -64,12 +70,38 @@ impl Kokoro {
             return Err(TtsError::Invalid(format!("at most {MAX_PHONEMES} phonemes per pass")));
         }
         let style = weights::style_for(&voice.0, ids.len(), self.model.device())?;
-        let out = self.model.forward(&ids, &style, speed, seed)?;
+        let (out, frames) = self.model.forward(&ids, &style, speed, seed)?;
         if out.iter().any(|s| !s.is_finite()) {
             return Err(TtsError::Model("the model produced invalid samples".into()));
         }
-        Ok(out)
+        let kept: Vec<char> = phonemes.chars().filter(|c| self.vocab.contains_key(c)).collect();
+        let words = word_samples(&kept, &frames, out.len());
+        Ok((out, words))
     }
+}
+
+/// The samples each word of `phonemes` covers, from the frames every token lasts. The first and the
+/// last of `frames` are the boundary tokens.
+fn word_samples(phonemes: &[char], frames: &[usize], samples: usize) -> Vec<Range<usize>> {
+    let total = frames.iter().sum::<usize>().max(1);
+    let at = |frame: usize| frame * samples / total;
+    let mut words: Vec<Range<usize>> = Vec::new();
+    let mut open = false;
+    let mut now = frames.first().copied().unwrap_or(0);
+    for (c, n) in phonemes.iter().zip(frames.iter().skip(1)) {
+        let end = now + n;
+        if c.is_alphabetic() {
+            match words.last_mut().filter(|_| open) {
+                Some(word) => word.end = at(end),
+                None => words.push(at(now)..at(end)),
+            }
+            open = true;
+        } else if c.is_whitespace() {
+            open = false;
+        }
+        now = end;
+    }
+    words
 }
 
 /// Tests with the real model run when `FILMCRAFT_KOKORO_DIR` names a directory holding
@@ -98,6 +130,14 @@ mod tests {
         let fast = k.speak(ph, &v, 2.0, 1).unwrap();
         let ratio = fast.len() as f64 / a.len() as f64;
         assert!((0.35..0.7).contains(&ratio), "{ratio}");
+    }
+
+    #[test]
+    fn words_cover_the_samples_of_their_sounds() {
+        let chars: Vec<char> = "ab, c .d".chars().collect();
+        // boundary 2, a 1, b 1, comma 1, space 1, c 2, space 1, stop 1, d 1, boundary 1
+        assert_eq!(word_samples(&chars, &[2, 1, 1, 1, 1, 2, 1, 1, 1, 1], 1200), vec![200..400, 600..800, 1000..1100]);
+        assert!(word_samples(&[], &[], 0).is_empty());
     }
 
     #[test]

@@ -49,6 +49,15 @@ pub fn parse(text: &str) -> Vec<Segment> {
     out
 }
 
+/// The words of `text` as they are written, without pause markers and lone punctuation.
+pub fn words(text: &str) -> Vec<String> {
+    let speech = parse(text).into_iter().filter_map(|s| if let Segment::Speech(t) = s { Some(t) } else { None });
+    speech
+        .flat_map(|t| t.split_whitespace().map(str::to_owned).collect::<Vec<_>>())
+        .filter(|w| w.chars().any(|c| c.is_alphanumeric() || matches!(c, '&' | '%' | '+' | '@' | '#' | '$' | '£' | '€')))
+        .collect()
+}
+
 fn flush(out: &mut Vec<Segment>, speech: &mut String) {
     if !speech.trim().is_empty() {
         out.push(Segment::Speech(std::mem::take(speech)));

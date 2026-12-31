@@ -14,7 +14,7 @@ use filmcraft_tts_text::{Chunk, Lang, Lexicon, Overrides};
 
 use crate::catalog;
 use crate::kokoro::{KOKORO_RATE, Kokoro, VoicePack};
-use crate::{Audio, MAX_SECONDS, Params, TtsError, Voice, VoiceInfo, check_text};
+use crate::{Audio, MAX_SECONDS, Params, Spoken, TtsError, Voice, VoiceInfo, check_text, script, timing};
 
 /// Silence between sentences, ms.
 const SENTENCE_GAP_MS: u32 = 120;
@@ -71,12 +71,35 @@ impl Voice for NeuralVoice {
     }
 
     fn synthesize(&self, text: &str, params: &Params) -> Result<Audio, TtsError> {
+        self.speak(text, params).map(|(audio, _)| audio)
+    }
+
+    fn synthesize_timed(&self, text: &str, params: &Params) -> Result<(Audio, Vec<Spoken>), TtsError> {
+        let (audio, spans) = self.speak(text, params)?;
+        let written = script::words(text);
+        let counts: Vec<usize> = written.iter().map(|w| self.spoken_words(w)).collect();
+        let words = timing::match_words(&written, &counts, &spans, audio.seconds());
+        Ok((audio, words))
+    }
+}
+
+impl NeuralVoice {
+    /// How many words `written` is said as: `25%` is three.
+    fn spoken_words(&self, written: &str) -> usize {
+        let chunks = filmcraft_tts_text::phonemize(written, Lang::EnUs, &self.lexicon, &Overrides::default()).unwrap_or_default();
+        let words = |p: &str| p.split(' ').filter(|w| w.chars().any(char::is_alphabetic)).count();
+        chunks.iter().map(|c| if let Chunk::Phonemes(p) = c { words(p) } else { 0 }).sum()
+    }
+
+    /// The audio, and the start and end in seconds of every word as it is said.
+    fn speak(&self, text: &str, params: &Params) -> Result<(Audio, Vec<(f64, f64)>), TtsError> {
         check_text(text)?;
         params.check()?;
         let chunks = filmcraft_tts_text::phonemize(text, Lang::EnUs, &self.lexicon, &Overrides::default()).map_err(|e| TtsError::Invalid(e.to_string()))?;
         let rate = KOKORO_RATE;
         let max = (MAX_SECONDS * f64::from(rate)) as usize;
         let mut out: Vec<f32> = Vec::new();
+        let mut spans = Vec::new();
         let mut spoke = false;
         for (i, c) in chunks.iter().enumerate() {
             match c {
@@ -91,7 +114,9 @@ impl Voice for NeuralVoice {
                     if spoke {
                         out.resize(out.len().saturating_add((SENTENCE_GAP_MS * rate / 1000) as usize), 0.0);
                     }
-                    let s = self.model.speak(p, &self.pack, params.pace, i as u64 + 1)?;
+                    let (s, words) = self.model.speak_timed(p, &self.pack, params.pace, i as u64 + 1)?;
+                    let seconds = |at: usize| (out.len() + at) as f64 / f64::from(rate);
+                    spans.extend(words.iter().map(|w| (seconds(w.start), seconds(w.end))));
                     out.extend_from_slice(&s);
                     spoke = true;
                 }
@@ -112,7 +137,7 @@ impl Voice for NeuralVoice {
             let g = 0.98 / peak;
             out.iter_mut().for_each(|x| *x *= g);
         }
-        Ok(Audio { samples: out, sample_rate: rate })
+        Ok((Audio { samples: out, sample_rate: rate }, spans))
     }
 }
 

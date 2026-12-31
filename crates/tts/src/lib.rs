@@ -16,6 +16,7 @@ pub mod kokoro;
 #[cfg(feature = "kokoro")]
 pub mod neural;
 pub mod script;
+mod timing;
 
 use serde::Serialize;
 
@@ -120,6 +121,21 @@ pub trait Voice: Send + Sync {
     fn info(&self) -> VoiceInfo;
     /// Speak `text` (pause markers allowed). Fails on an empty or over-long script, or bad params.
     fn synthesize(&self, text: &str, params: &Params) -> Result<Audio, TtsError>;
+    /// As [`Voice::synthesize`], with when each word of `text` is said. A voice that cannot tell
+    /// shares the time out by the length of the words.
+    fn synthesize_timed(&self, text: &str, params: &Params) -> Result<(Audio, Vec<Spoken>), TtsError> {
+        let audio = self.synthesize(text, params)?;
+        let words = timing::by_length(text, audio.seconds());
+        Ok((audio, words))
+    }
+}
+
+/// A word of a script and when it is said, in seconds from the start of the audio.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Spoken {
+    pub word: String,
+    pub start: f64,
+    pub end: f64,
 }
 
 /// Languages offered (English only for now).

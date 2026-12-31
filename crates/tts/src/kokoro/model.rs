@@ -349,8 +349,9 @@ impl Model {
         &self.dev
     }
 
-    /// Phoneme ids (without the boundary tokens; at most 510) and a 256-value style → samples.
-    pub(crate) fn forward(&self, ids: &[u32], style: &Tensor, speed: f64, seed: u64) -> R<Vec<f32>> {
+    /// Phoneme ids (without the boundary tokens; at most 510) and a 256-value style → samples, and
+    /// the frames each token lasts, boundary tokens included.
+    pub(crate) fn forward(&self, ids: &[u32], style: &Tensor, speed: f64, seed: u64) -> R<(Vec<f32>, Vec<usize>)> {
         let mut padded = Vec::with_capacity(ids.len() + 2);
         padded.push(0u32);
         padded.extend_from_slice(ids);
@@ -380,6 +381,6 @@ impl Model {
         let (f0, n) = self.pred.f0_n(&en, &s_pro)?;
         let t_en = self.text.fwd(&ids_t)?; // [1, 512, T]
         let asr = t_en.matmul(&aln).map_err(err)?; // [1, 512, F]
-        self.dec.fwd(&asr, &f0, &n, &s_dec, seed)
+        Ok((self.dec.fwd(&asr, &f0, &n, &s_dec, seed)?, dur))
     }
 }

@@ -22,7 +22,7 @@ mod live;
 #[cfg(test)]
 mod tests;
 
-pub use job::{Control, Ticket, Transport, pending, resume, run, voices};
+pub use job::{Control, Speech, Spoken, Ticket, Transport, pending, resume, run, speak, voices};
 #[cfg(not(target_arch = "wasm32"))]
 pub use live::Https;
 

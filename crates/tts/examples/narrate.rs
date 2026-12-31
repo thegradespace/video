@@ -13,7 +13,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let t0 = std::time::Instant::now();
     let v = filmcraft_tts::voice_in(id, Some(std::path::Path::new(models)))?;
     let t1 = std::time::Instant::now();
-    let audio = v.synthesize(&text, &filmcraft_tts::Params::default())?;
+    let (audio, words) = v.synthesize_timed(&text, &filmcraft_tts::Params::default())?;
     let t2 = std::time::Instant::now();
     let rate = audio.sample_rate;
     let data = (audio.samples.len() * 4) as u32;
@@ -45,5 +45,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         audio.seconds(),
         audio.seconds() / (t2 - t1).as_secs_f64()
     );
+    for w in words {
+        println!("{:7.3} {:7.3} {}", w.start, w.end, w.word);
+    }
     Ok(())
 }

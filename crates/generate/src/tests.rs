@@ -267,3 +267,25 @@ fn a_clip_is_changed_and_its_cost_counts_both_ways() {
     let unread = Request::ClipSound { clip: Clip { bytes: Vec::new(), seconds: 5.0 }, words: String::new() };
     assert!(run(&none, &unread, &key(), dir.path(), &Control::default()).unwrap_err().contains("nothing was sent"));
 }
+
+#[test]
+fn a_spoken_scene_comes_with_the_time_of_every_word() {
+    let letters: Vec<String> = "Hi, you.".chars().map(String::from).collect();
+    let starts: Vec<f64> = (0..8).map(|i| f64::from(i) / 10.0).collect();
+    let ends: Vec<f64> = (1..9).map(|i| f64::from(i) / 10.0).collect();
+    let alignment = json!({"characters": letters, "character_start_times_seconds": starts, "character_end_times_seconds": ends});
+    let sound = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, [7u8; 100]);
+    let net = Script::new(vec![
+        ok(json!({"audio_base64": sound, "alignment": alignment})),
+        ok(json!({"audio_base64": sound, "alignment": null})),
+        ok(json!({"audio_base64": ""})),
+    ]);
+    let say = || crate::speak(&net, &Secret::new("k"), "abc123", "Hi, you.", "Before.", "");
+    let speech = say().unwrap();
+    assert_eq!(speech.sound, vec![7; 100]);
+    let words: Vec<_> = speech.words.iter().map(|w| (w.word.as_str(), w.start, w.end)).collect();
+    assert_eq!(words, [("Hi,", 0.0, 0.3), ("you.", 0.4, 0.8)]);
+    assert!(say().unwrap().words.is_empty(), "sound without times is still sound");
+    assert!(say().is_err());
+    assert!(crate::speak(&net, &Secret::new("k"), "../user", "Hi", "", "").is_err(), "nothing is sent to another address");
+}

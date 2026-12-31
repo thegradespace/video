@@ -420,6 +420,68 @@ fn save(dir: &Path, name: &str, extension: &str, bytes: &[u8]) -> Result<PathBuf
     Err("The file could not be saved: too many files have this name.".into())
 }
 
+/// A voice saying some words, with when each word is said.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Speech {
+    /// An MP3 file.
+    pub sound: Vec<u8>,
+    pub words: Vec<Spoken>,
+}
+
+/// A word as it was written, and its start and end in seconds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spoken {
+    pub word: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// Say `text` with a voice of the user's account and learn when each word is said. `before` and
+/// `after` are what is said around it, which are not spoken but keep the tone. Uses credits.
+pub fn speak(net: &dyn Transport, key: &Secret, voice: &str, text: &str, before: &str, after: &str) -> Result<Speech, String> {
+    let provider = Provider::ElevenLabs;
+    if let Some(problem) = (Request::Voice { text: text.to_owned(), voice: voice.to_owned() }).problem() {
+        return Err(problem);
+    }
+    let mut body = json!({"text": text.trim(), "model_id": "eleven_multilingual_v2"});
+    for (name, around) in [("previous_text", before), ("next_text", after)] {
+        if !around.trim().is_empty() {
+            body[name] = json!(around.trim());
+        }
+    }
+    let (header, value) = auth(provider, key);
+    let url = format!("{ELEVEN}v1/text-to-speech/{voice}/with-timestamps?output_format=mp3_44100_128");
+    let answer = net.post(&url, &[(header, value.as_str())], body.to_string().as_bytes(), MEDIA).map_err(|e| unsure(provider, &e))?;
+    let v = parse(provider, answer)?;
+    let sound = v["audio_base64"].as_str().and_then(|s| base64::engine::general_purpose::STANDARD.decode(s).ok()).filter(|b| b.len() >= 64);
+    let sound = sound.ok_or("ElevenLabs sent no sound.")?;
+    Ok(Speech { sound, words: words_of(&v["alignment"]) })
+}
+
+/// Words from the times of single letters. Empty when the answer holds none that can be read.
+fn words_of(letters: &Value) -> Vec<Spoken> {
+    let list = |name: &str| letters[name].as_array().map(Vec::as_slice).unwrap_or_default();
+    let times = list("character_start_times_seconds").iter().zip(list("character_end_times_seconds"));
+    let mut words: Vec<Spoken> = Vec::new();
+    let mut open = false;
+    for (letter, (start, end)) in list("characters").iter().zip(times) {
+        let (Some(letter), Some(start), Some(end)) = (letter.as_str(), start.as_f64(), end.as_f64()) else { return Vec::new() };
+        if letter.trim().is_empty() {
+            open = false;
+            continue;
+        }
+        match words.last_mut().filter(|_| open) {
+            Some(w) => {
+                w.word.push_str(letter);
+                w.end = end;
+            }
+            None => words.push(Spoken { word: letter.to_owned(), start, end }),
+        }
+        open = true;
+    }
+    words
+}
+
 /// The voices of the user's ElevenLabs account. Costs nothing.
 pub fn voices(net: &dyn Transport, key: &Secret) -> Result<Vec<Voice>, String> {
     let provider = Provider::ElevenLabs;
