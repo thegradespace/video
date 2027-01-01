@@ -85,6 +85,7 @@ pub mod scrub;
 mod shuttle;
 pub mod source_playback;
 pub mod state;
+pub mod support;
 pub mod theme;
 mod theme_favorites;
 pub mod updates_ui;
@@ -377,6 +378,8 @@ pub struct FilmcraftApp {
     /// The window runs in a fallback graphics mode (set by the desktop host): a notice with a
     /// button back to the default mode (see [`graphics_notice`]).
     pub graphics_notice: Option<graphics_notice::GraphicsNotice>,
+    /// The card that asks for a star or a tip.
+    pub(crate) support: support::State,
     /// A plain notice the host posts (Nightly session health), shown above the status bar
     /// until dismissed (see [`notices`]). Not a modal: a Launcher start has nobody to dismiss one.
     pub notice: Option<notices::Notice>,

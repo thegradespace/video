@@ -191,7 +191,7 @@ fn sync_sequence(app: &mut FilmcraftApp) {
     }
 }
 
-pub(super) fn active_export_job(app: &FilmcraftApp) -> Option<filmcraft_engine::Job> {
+pub(crate) fn active_export_job(app: &FilmcraftApp) -> Option<filmcraft_engine::Job> {
     app.session
         .jobs
         .iter()

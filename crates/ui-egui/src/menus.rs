@@ -177,6 +177,7 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     uic!("help.revealLogFiles", "Reveal Log Files…", ["Help"], None),
     uic!("help.systemCompatibilityReport", "System Compatibility Report…", ["Help"], None),
     uic!("app.checkForUpdates", "Check for Updates…", ["Help"], None),
+    uic!("help.support", "Support Gradespace…", ["Help"], None),
     uic!("app.about", "About Gradespace Video", ["Help"], None),
     uic!("app.keyboardShortcuts", "Keyboard Shortcuts…", ["Edit"], Some("Cmd+Alt+K")),
     uic!("app.settings.general", "General…", ["Edit", "Preferences"], Some("Cmd+,")),
@@ -677,6 +678,10 @@ pub fn invoke_command(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, mut
             app.dialog = Some(crate::Dialog::Help);
             return Ok(Value::Null);
         }
+        "help.support" => {
+            crate::support::open(app);
+            return Ok(Value::Null);
+        }
         "app.about" => {
             app.dialog = Some(crate::Dialog::About);
             return Ok(Value::Null);
@@ -897,6 +902,7 @@ pub(crate) fn saved_status(app: &mut FilmcraftApp, id: &str, path: &str) {
         "file.saveCopy" => app.ui.status = tlf!("Copy of the project saved to {path}", path),
         _ => {}
     }
+    crate::support::used(app);
 }
 
 /// Run the command `id` chosen in the native menu bar, which takes the Edit menu's key

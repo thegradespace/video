@@ -120,6 +120,7 @@ impl FilmcraftApp {
             menu_sent: Vec::new(),
             shortcut_editor: Default::default(),
             graphics_notice: None,
+            support: crate::support::State::default(),
             tl: Default::default(),
             transcript_cache: Default::default(),
             command_inbox: None,
@@ -421,6 +422,9 @@ impl FilmcraftApp {
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| graphics_notice::show(self, ui.ctx()))).is_err() {
             // a broken notice must not take the session down: drop it
             self.graphics_notice = None;
+        }
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::support::show(self, ui.ctx()))).is_err() {
+            log::warn!("the support card panicked");
         }
         self.last_ui_time = self.now();
         if !self.synthetic.is_empty() || self.synthetic_pending_step.is_some() {

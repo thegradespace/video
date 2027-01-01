@@ -58,6 +58,17 @@ fn cards(app: &mut FilmcraftApp, ui: &mut Ui, t: &Tokens) {
             }
         });
     });
+    card(ui, t, "Support Gradespace", |ui| {
+        line(ui, t, crate::support::WORDS);
+        ui.horizontal_wrapped(|ui| {
+            if button(app, ui, "help.star", "Star on GitHub", false) {
+                links::open(app, &ctx, brand::SOURCE_URL);
+            }
+            if button(app, ui, "help.tip", "Leave a tip", false) {
+                links::open(app, &ctx, crate::support::TIP_URL);
+            }
+        });
+    });
     card(ui, t, "Privacy", |ui| {
         for text in ONLINE {
             line(ui, t, text);

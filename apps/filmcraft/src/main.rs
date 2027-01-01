@@ -611,6 +611,13 @@ fn app_creator(
             }
         }
         app.graphics_notice = notice;
+        // The card that asks for a star or a tip: one record for all the Gradespace apps.
+        if build_flavor::COMPILED != build_flavor::BuildFlavor::NightlyV1
+            && let Some(dir) = data_dir.clone().or_else(default_data_dir)
+        {
+            use filmcraft_engine::autosave::{DATA_FOLDER, DATA_FOLDER_UNIX};
+            app.set_support_record(filmcraft_ui_egui::support::shared_record(&dir, &[DATA_FOLDER, DATA_FOLDER_UNIX]));
+        }
         if recover == Some(false) {
             app.dialog = None;
         }
