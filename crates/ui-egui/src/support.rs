@@ -96,6 +96,7 @@ fn watch_export(app: &mut FilmcraftApp) {
 impl FilmcraftApp {
     /// Lets the card ask for support, with its record at `path` (the desktop app, at its start).
     pub fn set_support_record(&mut self, path: PathBuf) {
+        self.recent_share.beside(&path);
         self.support.record = Some(path);
     }
 }

@@ -902,6 +902,9 @@ pub(crate) fn saved_status(app: &mut FilmcraftApp, id: &str, path: &str) {
         "file.saveCopy" => app.ui.status = tlf!("Copy of the project saved to {path}", path),
         _ => {}
     }
+    if id != "file.saveCopy" {
+        app.recent_share.saved();
+    }
     crate::support::used(app);
 }
 

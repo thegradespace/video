@@ -79,6 +79,7 @@ pub mod panels;
 pub mod perf;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod play_ahead;
+mod recent_share;
 mod rtl;
 pub mod scope_worker;
 pub mod scrub;
@@ -380,6 +381,8 @@ pub struct FilmcraftApp {
     pub graphics_notice: Option<graphics_notice::GraphicsNotice>,
     /// The card that asks for a star or a tip.
     pub(crate) support: support::State,
+    /// The list of files this app used, for Gradespace Suite.
+    pub(crate) recent_share: recent_share::State,
     /// A plain notice the host posts (Nightly session health), shown above the status bar
     /// until dismissed (see [`notices`]). Not a modal: a Launcher start has nobody to dismiss one.
     pub notice: Option<notices::Notice>,

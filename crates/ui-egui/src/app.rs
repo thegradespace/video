@@ -121,6 +121,7 @@ impl FilmcraftApp {
             shortcut_editor: Default::default(),
             graphics_notice: None,
             support: crate::support::State::default(),
+            recent_share: Default::default(),
             tl: Default::default(),
             transcript_cache: Default::default(),
             command_inbox: None,
@@ -426,6 +427,7 @@ impl FilmcraftApp {
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::support::show(self, ui.ctx()))).is_err() {
             log::warn!("the support card panicked");
         }
+        self.share_recent();
         self.last_ui_time = self.now();
         if !self.synthetic.is_empty() || self.synthetic_pending_step.is_some() {
             ctx.request_repaint();
@@ -530,6 +532,7 @@ impl eframe::App for FilmcraftApp {
     /// state, shut the session down so its recovery journal is flushed or removed, and start an
     /// update that waits for the exit.
     fn on_exit(&mut self) {
+        self.share_recent();
         self.remember_layout();
         // Late screenshot callbacks now find a dropped slot and write nothing; clients get one error.
         capture::cancel_all(self);
