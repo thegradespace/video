@@ -69,8 +69,8 @@ if grep -q 'SERVER_NAME: &str = "gradespace-video"' crates/automation/src/server
 # 9. Windows and Linux packaging.
 if python3 scripts/gs-packaging.py --check >/dev/null 2>&1; then ok "Windows and Linux packaging carry our names, links, upgrade code and app id"; else bad "Windows or Linux packaging still has upstream names (run scripts/gs-packaging.py)"; fi
 
-# 10. Upstream's GitHub automation does not run in our repository.
-if compgen -G ".github/workflows/*.yml" >/dev/null || [ -e .github/dependabot.yml ]; then bad "upstream's GitHub workflows or dependabot config are back (git rm them)"; else ok "no upstream GitHub workflows"; fi
+# 10. Upstream's GitHub automation does not run in our repository. Ours are named gs-*.
+if git ls-files -co --exclude-standard .github/workflows | grep -qv "/gs-" || [ -e .github/dependabot.yml ]; then bad "upstream's GitHub workflows or dependabot config are back (git rm them)"; else ok "no upstream GitHub workflows"; fi
 
 # 11. No sparkle or magic-wand icons (Gradespace's rule).
 if git grep -nE 'Icon::(Sparkles?|Wand[A-Za-z]*)|"(sparkles|sparkle|wand_sparkles|wand-sparkles|wand)"|✨|✦|✧' -- '*.rs' '*.svg' '*.html' ':!crates/engine/src/graphic_templates/tests.rs' | grep -q .; then
